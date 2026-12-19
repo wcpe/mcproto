@@ -203,3 +203,11 @@ func readFrame(r io.Reader) ([]byte, error) {
 	_, err = io.ReadFull(r, buf)
 	return buf, err
 }
+
+// BoundAddr 实际监听地址（:0 随机端口场景取用）。
+func (s *MockServer) BoundAddr() net.Addr {
+	if s.ln == nil {
+		return nil
+	}
+	return s.ln.Addr()
+}
