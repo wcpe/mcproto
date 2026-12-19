@@ -15,6 +15,38 @@ import (
 // 热路径不重复解析字符串（禁绕路规则的落地）。
 type Registry struct {
 	types map[string]Type
+	// packets[state][direction] = 包 id → minecraft-data 语义包名。
+	// 装载期从各状态方向的 packet mapper 提取——版本无关会话层的地基。
+	packets map[string]map[string]map[int32]string
+}
+
+// PacketID 按状态/方向/语义名反查包 id。
+func (r *Registry) PacketID(state, dir, name string) (int32, bool) {
+	ids, ok := r.packets[state][dir]
+	if !ok {
+		return 0, false
+	}
+	for id, n := range ids {
+		if n == name {
+			return id, true
+		}
+	}
+	return 0, false
+}
+
+// PacketName 按状态/方向/id 查语义名。
+func (r *Registry) PacketName(state string, dir string, id int32) (string, bool) {
+	n, ok := r.packets[state][dir][id]
+	return n, ok
+}
+
+// PacketIDs 导出某状态方向全部 id→名映射（拷贝）。
+func (r *Registry) PacketIDs(state, dir string) map[int32]string {
+	out := map[int32]string{}
+	for id, n := range r.packets[state][dir] {
+		out[id] = n
+	}
+	return out
 }
 
 // LoadFile 装载一份 protocol.json：types 顶层 + 各状态方向类型全部注册。
@@ -40,12 +72,28 @@ func LoadFile(data []byte) (*Registry, error) {
 			return nil, err
 		}
 	}
-	for _, st := range []*StateTypes{f.Handshaking, f.Status, f.Login, f.Play} {
-		if st == nil {
+	reg.packets = map[string]map[string]map[int32]string{}
+	states := []struct {
+		name string
+		st   *StateTypes
+	}{
+		{"handshake", f.Handshaking},
+		{"status", f.Status},
+		{"login", f.Login},
+		{"play", f.Play},
+	}
+	for _, se := range states {
+		if se.st == nil {
 			continue
 		}
-		for _, dir := range []Direction{st.ToServer, st.ToClient} {
-			for name, raw := range dir.Types {
+		for _, de := range []struct {
+			name string
+			dir  Direction
+		}{
+			{"toServer", se.st.ToServer},
+			{"toClient", se.st.ToClient},
+		} {
+			for name, raw := range de.dir.Types {
 				// 各状态方向的类型与全局 types 同名者以后注册为准——
 				// minecraft-data 语义本来就是方向内覆盖
 				t, err := ParseType(raw)
@@ -53,10 +101,50 @@ func LoadFile(data []byte) (*Registry, error) {
 					return nil, fmt.Errorf("状态类型 %s 解析失败: %w", name, err)
 				}
 				reg.types[name] = t
+				// packet 类型：提取 mapper 建立 id 表
+				if name == "packet" {
+					if ids := extractPacketIDs(t); ids != nil {
+						if reg.packets[se.name] == nil {
+							reg.packets[se.name] = map[string]map[int32]string{}
+						}
+						reg.packets[se.name][de.name] = ids
+					}
+				}
 			}
 		}
 	}
 	return reg, nil
+}
+
+// extractPacketIDs 从 packet container 的 name 字段 mapper 提取 id→包名表。
+func extractPacketIDs(t Type) map[int32]string {
+	cont, ok := t.(*Container)
+	if !ok {
+		return nil
+	}
+	for _, f := range cont.Fields {
+		if f.Name != "name" {
+			continue
+		}
+		mp, ok := f.Type.(*Mapper)
+		if !ok {
+			return nil
+		}
+		out := map[int32]string{}
+		for hexID, name := range mp.Mappings {
+			var id int64
+			if _, err := fmt.Sscanf(hexID, "0x%x", &id); err != nil {
+				if v, err2 := strconv.ParseInt(hexID, 0, 32); err2 == nil {
+					id = v
+				} else {
+					continue
+				}
+			}
+			out[int32(id)] = name
+		}
+		return out
+	}
+	return nil
 }
 
 // Lookup 按名查类型。
