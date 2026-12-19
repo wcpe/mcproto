@@ -37,7 +37,7 @@ func TestKeyPacketsRoundtripAllVersions(t *testing.T) {
 					allSimple = false
 					break
 				}
-				if _, isNative := f.Type.(*Native); !isNative {
+				if _, isNative := f.Type.(Native); !isNative {
 					allSimple = false
 					break
 				}
@@ -47,8 +47,17 @@ func TestKeyPacketsRoundtripAllVersions(t *testing.T) {
 			}
 			// 构造零值语料写入再读回逐字节断言
 			vals := map[string]any{}
+			genFail := false
 			for _, f := range cont.Fields {
-				vals[f.Name] = zeroVal(string(*f.Type.(*Native)))
+				v, ok := zeroValFor(reg, f.Type, 0)
+				if !ok {
+					genFail = true
+					break
+				}
+				vals[f.Name] = v
+			}
+			if genFail {
+				continue
 			}
 			w := wire.NewWriterCap(64)
 			if err := Write(reg, ty, vals, w, nil); err != nil {
@@ -83,16 +92,21 @@ func zeroVal(native string) any {
 	switch native {
 	case "bool":
 		return false
-	case "string":
+	case "string", "pstring":
 		return ""
 	case "f32":
 		return float32(0)
 	case "f64":
 		return float64(0)
-	case "varint", "varlong", "i64", "u64":
-		return int64(0)
-	case "i8", "u8", "i16", "u16", "i32", "u32":
-		return int64(0)
+	case "UUID":
+		return [16]byte{}
+	case "nbt", "optionalNbt":
+		// 空 compound 根（写入路径按 map 处理）
+		return map[string]any{}
+	case "restBuffer", "buffer":
+		return []byte{}
+	case "void":
+		return nil
 	default:
 		return int64(0)
 	}
@@ -108,4 +122,38 @@ func equalBytes(a, b []byte) bool {
 		}
 	}
 	return true
+}
+
+// zeroValFor 递归零值语料构造：命名类型引用解析注册表定义，
+// container 递归构造字段。深度限制防循环引用。
+func zeroValFor(reg *Registry, ty Type, depth int) (any, bool) {
+	if depth > 8 {
+		return nil, false
+	}
+	switch t := ty.(type) {
+	case Native:
+		name := string(t)
+		if IsNative(name) {
+			return zeroVal(name), true
+		}
+		// 类型引用：查注册表递归
+		if resolved, ok := reg.Lookup(name); ok {
+			return zeroValFor(reg, resolved, depth+1)
+		}
+		return nil, false
+	case *Container:
+		m := map[string]any{}
+		for _, f := range t.Fields {
+			if f.Anon {
+				return nil, false // 匿名字段依赖上下文值，语料不可构造
+			}
+			v, ok := zeroValFor(reg, f.Type, depth+1)
+			if !ok {
+				return nil, false
+			}
+			m[f.Name] = v
+		}
+		return m, true
+	}
+	return nil, false
 }
