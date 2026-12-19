@@ -1,0 +1,224 @@
+// Package nbt 实现 NBT 二进制格式的最小完整编解码。
+// 协议内嵌 NBT（物品、维度注册表等）使用无名称根 TAG_Compound 形态——
+// 网络传输变体不含根 tag 的类型字节与名称，直接是复合内容。
+package nbt
+
+import (
+	"errors"
+	"sort"
+
+	"github.com/wcpe/mcproto/wire"
+)
+
+const (
+	TagEnd       = 0
+	TagByte      = 1
+	TagShort     = 2
+	TagInt       = 3
+	TagLong      = 4
+	TagFloat     = 5
+	TagDouble    = 6
+	TagByteArray = 7
+	TagString    = 8
+	TagList      = 9
+	TagCompound  = 10
+	TagIntArray  = 11
+	TagLongArray = 12
+)
+
+var ErrInvalidTag = errors.New("非法 NBT tag")
+
+// Value 动态 NBT 值：map[string]any（compound）/ []any（list）/ 标量。
+type Value = any
+
+// WriteNetworkRoot 写入网络形态根 compound（无类型字节、无名称）。
+func WriteNetworkRoot(w *wire.Writer, v map[string]any) {
+	writeCompoundBody(w, v)
+}
+
+// ReadNetworkRoot 读取网络形态根 compound。
+func ReadNetworkRoot(r *wire.Reader) map[string]any {
+	return readCompoundBody(r)
+}
+
+func writeCompoundBody(w *wire.Writer, m map[string]any) {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	// 写入顺序按 key 排序保证确定性（NBT 语义无序，但测试与调试需要可复现字节）
+	sort.Strings(keys)
+	for _, name := range keys {
+		v := m[name]
+		if v == nil {
+			continue
+		}
+		tag, ok := tagOf(v)
+		if !ok {
+			continue
+		}
+		w.Byte(tag)
+		writeString(w, name)
+		writePayload(w, tag, v)
+	}
+	w.Byte(TagEnd)
+}
+
+func writeString(w *wire.Writer, s string) {
+	w.Uint16(uint16(len(s)))
+	w.Write([]byte(s))
+}
+
+func readString(r *wire.Reader) string {
+	n := r.Uint16()
+	b := r.Bytes(int(n))
+	return string(b)
+}
+
+func tagOf(v any) (byte, bool) {
+	switch v.(type) {
+	case int8:
+		return TagByte, true
+	case int16:
+		return TagShort, true
+	case int32:
+		return TagInt, true
+	case int64:
+		return TagLong, true
+	case float32:
+		return TagFloat, true
+	case float64:
+		return TagDouble, true
+	case string:
+		return TagString, true
+	case map[string]any:
+		return TagCompound, true
+	case []any:
+		return TagList, true
+	case []int8:
+		return TagByteArray, true
+	case []int32:
+		return TagIntArray, true
+	case []int64:
+		return TagLongArray, true
+	}
+	return 0, false
+}
+
+func writePayload(w *wire.Writer, tag byte, v any) {
+	switch tag {
+	case TagByte:
+		w.Byte(byte(v.(int8)))
+	case TagShort:
+		w.Int16(v.(int16))
+	case TagInt:
+		w.Int32(v.(int32))
+	case TagLong:
+		w.Int64(v.(int64))
+	case TagFloat:
+		w.Float32(v.(float32))
+	case TagDouble:
+		w.Float64(v.(float64))
+	case TagString:
+		writeString(w, v.(string))
+	case TagByteArray:
+		arr := v.([]int8)
+		w.Int32(int32(len(arr)))
+		for _, b := range arr {
+			w.Byte(byte(b))
+		}
+	case TagIntArray:
+		arr := v.([]int32)
+		w.Int32(int32(len(arr)))
+		for _, x := range arr {
+			w.Int32(x)
+		}
+	case TagLongArray:
+		arr := v.([]int64)
+		w.Int32(int32(len(arr)))
+		for _, x := range arr {
+			w.Int64(x)
+		}
+	case TagList:
+		arr := v.([]any)
+		if len(arr) == 0 {
+			w.Byte(TagEnd)
+			w.Int32(0)
+			return
+		}
+		etag, _ := tagOf(arr[0])
+		w.Byte(etag)
+		w.Int32(int32(len(arr)))
+		for _, item := range arr {
+			writePayload(w, etag, item)
+		}
+	case TagCompound:
+		writeCompoundBody(w, v.(map[string]any))
+	}
+}
+
+func readCompoundBody(r *wire.Reader) map[string]any {
+	out := map[string]any{}
+	for {
+		tag := r.Byte()
+		if r.Err() != nil {
+			return out
+		}
+		if tag == TagEnd {
+			return out
+		}
+		name := readString(r)
+		out[name] = readPayload(r, tag)
+	}
+}
+
+func readPayload(r *wire.Reader, tag byte) any {
+	switch tag {
+	case TagByte:
+		return int8(r.Byte())
+	case TagShort:
+		return r.Int16()
+	case TagInt:
+		return r.Int32()
+	case TagLong:
+		return r.Int64()
+	case TagFloat:
+		return r.Float32()
+	case TagDouble:
+		return r.Float64()
+	case TagString:
+		return readString(r)
+	case TagByteArray:
+		n := r.Int32()
+		out := make([]int8, n)
+		for i := range out {
+			out[i] = int8(r.Byte())
+		}
+		return out
+	case TagIntArray:
+		n := r.Int32()
+		out := make([]int32, n)
+		for i := range out {
+			out[i] = r.Int32()
+		}
+		return out
+	case TagLongArray:
+		n := r.Int32()
+		out := make([]int64, n)
+		for i := range out {
+			out[i] = r.Int64()
+		}
+		return out
+	case TagList:
+		etag := r.Byte()
+		n := r.Int32()
+		out := make([]any, 0, n)
+		for i := int32(0); i < n; i++ {
+			out = append(out, readPayload(r, etag))
+		}
+		return out
+	case TagCompound:
+		return readCompoundBody(r)
+	}
+	return nil
+}
