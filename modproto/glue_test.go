@@ -44,14 +44,9 @@ func TestLoginHandlerForgeFlow(t *testing.T) {
 }
 
 func TestPlayAnnounceSequence(t *testing.T) {
-	// forge 画像：FML3 协商在 login 完成，play 宣告跳过——
-	// forge 服务端 play 早期 custom_payload 即踢出（真机实证，TODO 根因待查）
-	forge := PlayAnnounce(SimProfile{Loader: LoaderForge, Channels: []string{"mymod:net"}})
-	if forge != nil {
-		t.Errorf("forge 画像应跳过 play 宣告: %v", forge)
-	}
-	// fabric 画像：register + brand 正常宣告
-	seq := PlayAnnounce(SimProfile{Loader: LoaderFabric, Channels: []string{"mymod:net"}})
+	// forge/fabric 画像一致宣告 register+brand——play 入口竞态为时序问题，
+	// 由消费方在首批世界数据后发送解决，与画像内容无关
+	seq := PlayAnnounce(SimProfile{Loader: LoaderForge, Channels: []string{"mymod:net"}})
 	if len(seq) != 2 {
 		t.Fatalf("宣告序列长度 %d", len(seq))
 	}
