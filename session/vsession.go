@@ -221,3 +221,25 @@ func teleportIDOf(m map[string]any) int64 {
 	}
 	return 0
 }
+
+// DecodeClientbound 解码 play 态 clientbound 包体（id 之后的内容）为字段值表。
+// 行为层感知（实体追踪/世界状态）的公共入口——internal 边界内完成
+// 帧层与解释器细节，消费方只面对语义值。
+// 返回值 nil+false 表示该包名无类型定义（版本缺包）。
+func (v *VersionedConn) DecodeClientbound(name string, body []byte) (map[string]any, bool, error) {
+	ty, ok := v.Reg.LookupDir("play", "toClient", "packet_"+name)
+	if !ok {
+		return nil, false, nil
+	}
+	r := wire.NewReader(body)
+	vals, err := schema.ReadLenient(v.Reg, ty, r)
+	m, _ := vals.(map[string]any)
+	// 宽容语义：部分值优先返回，err 仅诊断——调用方按 m 非空即用
+	if len(m) > 0 {
+		return m, true, err
+	}
+	if err != nil {
+		return nil, true, err
+	}
+	return m, true, nil
+}

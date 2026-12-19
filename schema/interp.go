@@ -880,3 +880,30 @@ func resolveApply(reg *Registry, ta *TypeApply) (Type, error) {
 	}
 	return target, nil
 }
+
+// ReadLenient 宽容解码：container 逐字段解码，首个失败字段截断返回
+// 已解出的部分值——感知层（实体追踪等）语义：位置等前缀字段有效即有用，
+// 尾部 exotic 类型缺口（如 1.21.2+ lpVec3 原生打包类型）不得拖垮整包。
+// 仅 container 顶层宽容；嵌套结构内部失败仍截断于该嵌套层。
+// 返回值：部分字段表 + nil（有截断时 error 为非 nil 但 vals 仍有效——
+// 调用方按 vals 优先、err 仅作诊断使用）。
+func ReadLenient(reg *Registry, ty Type, r *wire.Reader) (any, error) {
+	cont, ok := ty.(*Container)
+	if !ok {
+		return Read(reg, ty, r, nil)
+	}
+	out := map[string]any{}
+	sc := &scope{values: out}
+	var firstErr error
+	for _, f := range cont.Fields {
+		val, err := Read(reg, f.Type, r, sc)
+		if err != nil {
+			if firstErr == nil {
+				firstErr = fmt.Errorf("字段 %s: %w", f.Name, err)
+			}
+			break
+		}
+		out[f.Name] = val
+	}
+	return out, firstErr
+}
