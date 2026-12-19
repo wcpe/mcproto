@@ -49,19 +49,62 @@ type NeoForgeQueryComponent struct {
 // BuildNeoForgeClientAnnouncement 按画像构造客户端 neoforge:register 宣告。
 // mod 通道按 configuration(2) 与 play(4) 双协议域宣告——语义：我们声称
 // 这些通道在两阶段都可收发。版本统一 "1"（mod 协议版本由 mod 自定）。
+// neoforge 内建协商通道（NetworkInitialization 权威清单，版本全 "1" 全 optional）：
+// 客户端必须宣告这些通道——服务器注册为 optional，客户端缺失会被静默丢弃，
+// 但服务器协商后无条件发 extensible_enum_data 等配置载荷，
+// 通道不在协商结果里即 UnsupportedOperationException 断连（真机实证）。
+// 通道精确流向表（NetworkInitialization 注册方法权威提取）：
+// flow 必须精确匹配——双向宣告（空 flow）对定向注册组件即
+// negotiation.failure.flow.client.missing 断连（真机实证）。
+// PacketFlow 枚举序（1.21.1 srg jar 字节码权威）：SERVERBOUND(0) CLIENTBOUND(1)。
+type neoForgeChannelSpec struct {
+	id    string
+	flow  int32 // 0=serverbound 1=clientbound -1=双向
+	proto int32 // 1=play 4=configuration，5=两者皆注册
+}
+
+var neoForgeChannelSpecs = []neoForgeChannelSpec{
+	{"neoforge:config_file", 1, 5},                    // commonToClient 双向阶段注册
+	{"neoforge:frozen_registry_sync_start", 1, 4},
+	{"neoforge:frozen_registry", 1, 4},
+	{"neoforge:frozen_registry_sync_completed", -1, 4}, // configurationBidirectional
+	{"neoforge:known_registry_data_maps", 1, 4},
+	{"neoforge:extensible_enum_data", 1, 4},
+	{"neoforge:feature_flags", 1, 4},
+	{"neoforge:known_registry_data_maps_reply", 0, 4},
+	{"neoforge:extensible_enum_ack", 0, 4},
+	{"neoforge:feature_flags_ack", 0, 4},
+	{"neoforge:advanced_add_entity", 1, 1},
+	{"neoforge:advanced_open_screen", 1, 1},
+	{"neoforge:auxiliary_light_data", 1, 1},
+	{"neoforge:registry_data_map_sync", 1, 1}, // playToClient（非 configuration！）
+	{"neoforge:advanced_container_set_data", 1, 1},
+	{"neoforge:recipe_content", 1, 1},
+	{"neoforge:sync_attachments", 1, 1},
+}
+
+
 func BuildNeoForgeClientAnnouncement(profile SimProfile) []byte {
-	comps := make([]NeoForgeQueryComponent, 0, len(profile.Channels))
-	for _, ch := range profile.Channels {
-		comps = append(comps, NeoForgeQueryComponent{
-			ID: ch, Version: "1", Flow: -1, Optional: true,
-		})
-	}
 	// ConnectionProtocol 枚举声明序：HANDSHAKING(0) PLAY(1) STATUS(2) LOGIN(3) CONFIGURATION(4)
-	if len(comps) == 0 {
-		return EncodeNeoForgeRegisterQuery(nil)
+	play := []NeoForgeQueryComponent{}
+	cfg := []NeoForgeQueryComponent{}
+	for _, spec := range neoForgeChannelSpecs {
+		comp := NeoForgeQueryComponent{ID: spec.id, Version: "1", Flow: spec.flow, Optional: true}
+		if spec.proto == 1 || spec.proto == 5 {
+			play = append(play, comp)
+		}
+		if spec.proto == 4 || spec.proto == 5 {
+			cfg = append(cfg, comp)
+		}
+	}
+	// 画像自定义通道：无流向信息按双向公开注册（mod 自定义通道惯例）
+	for _, ch := range profile.Channels {
+		comp := NeoForgeQueryComponent{ID: ch, Version: "1", Flow: -1, Optional: true}
+		play = append(play, comp)
+		cfg = append(cfg, comp)
 	}
 	return EncodeNeoForgeRegisterQuery(map[int32][]NeoForgeQueryComponent{
-		1: comps, // play
-		4: comps, // configuration
+		1: play,
+		4: cfg,
 	})
 }
