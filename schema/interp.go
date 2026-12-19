@@ -151,6 +151,17 @@ func Read(reg *Registry, ty Type, r *wire.Reader, sc *scope) (any, error) {
 		return readEntryHolder(reg, t, r, sc)
 	case *RegistryEntryHolderSet:
 		return readEntryHolderSet(reg, t, r, sc)
+	case *Pstring:
+		return r.String(32767), r.Err()
+	case *Void:
+		return nil, nil
+	case *TypeApply:
+		// 参数化应用：解释期把形参绑定进作用域再求值目标类型
+		resolved, err := resolveApply(reg, t)
+		if err != nil {
+			return nil, err
+		}
+		return Read(reg, resolved, r, sc)
 	case *ErrorOr:
 		return Read(reg, t.Type, r, sc)
 	}
@@ -546,6 +557,18 @@ func Write(reg *Registry, ty Type, v any, w *wire.Writer, sc *scope) error {
 			}
 		}
 		return writeScalar(reg, t.Type, int32(t.EndVal), w, sc)
+	case *Pstring:
+		str, _ := v.(string)
+		w.String(str)
+		return nil
+	case *Void:
+		return nil
+	case *TypeApply:
+		resolved, err := resolveApply(reg, t)
+		if err != nil {
+			return err
+		}
+		return Write(reg, resolved, v, w, sc)
 	case *ErrorOr:
 		return Write(reg, t.Type, v, w, sc)
 	}
@@ -711,4 +734,26 @@ func writeBitfield(reg *Registry, bf *Bitfield, v any, w *wire.Writer) error {
 	}
 	w.Write(out)
 	return nil
+}
+
+// resolveApply 展开参数化类型应用：查注册表取目标定义，
+// 浅层替换 compareTo 形参。深层参数化的完整求值（嵌套形参传播）
+// 是已知边界，首版覆盖 particleData 这类单参数形态。
+func resolveApply(reg *Registry, ta *TypeApply) (Type, error) {
+	target, ok := reg.Lookup(ta.Name)
+	if !ok {
+		return nil, fmt.Errorf("参数化类型 %s 未注册", ta.Name)
+	}
+	// 目标本身是 switch 且 compareTo 为形参引用时，用实参替换
+	if sw, ok := target.(*Switch); ok {
+		if raw, ok := ta.Args["compareTo"]; ok {
+			var lit string
+			if err := json.Unmarshal(raw, &lit); err == nil {
+				cp := *sw
+				cp.CompareTo = lit
+				return &cp, nil
+			}
+		}
+	}
+	return target, nil
 }
