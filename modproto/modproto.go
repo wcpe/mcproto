@@ -16,7 +16,9 @@ const RegisterChannel = "minecraft:register"
 // ChannelRegistration 一次 minecraft:register 宣告负载构造。
 // vanilla 惯例：多个通道名以 NUL 字节拼接。
 func ChannelRegistration(channels []string) []byte {
-	return []byte(strings.Join(channels, "\x00"))
+	// 尾部 NUL 结束符：真机抓包实证服务器格式带尾部分隔——
+	// dinnerbone 通道表编码的终止形态，缺它严格解码器读出不完整
+	return []byte(strings.Join(channels, "\x00") + "\x00")
 }
 
 // ParseChannelRegistration 解析注册公告负载（容错：去尾部空段）。

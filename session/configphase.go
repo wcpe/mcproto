@@ -21,7 +21,9 @@ func stderr() io.Writer { return os.Stderr }
 type ConfigHooks struct {
 	// OnPayload custom_payload 回调（mod 协商通道）。返回应答体与是否应答。
 	// NeoForge 网络协商与 Fabric 通道同步都走这里。
-	OnPayload func(channel string, data []byte) (response []byte, respond bool)
+	// send 为协商链主动连发注入（通道注册宣告/多包应答序列）——
+	// 单包应答模型装不下真实协商链（NeoForge 实证），回调内可直接多发。
+	OnPayload func(channel string, data []byte, send func(ch string, payload []byte) error) (response []byte, respond bool)
 }
 
 // TraverseConfiguration 在 login success 之后运行 configuration 阶段循环，
@@ -33,6 +35,18 @@ func TraverseConfiguration(c *Conn, reg *schema.Registry, protocol int32, hooks 
 	}
 	if hooks == nil {
 		hooks = &ConfigHooks{}
+	}
+	// 协商链主动发包注入：serverbound custom_payload 直发。
+	sendPayload := func(ch string, data []byte) error {
+		outID, ok := reg.PacketID("configuration", "toServer", "custom_payload")
+		if !ok {
+			return fmt.Errorf("协议 %d 无 configuration serverbound custom_payload", protocol)
+		}
+		out := wire.NewWriterCap(len(data) + 32)
+		out.VarInt(outID)
+		out.String(ch)
+		out.Write(data)
+		return c.Send(out.Bytes())
 	}
 	buf := make([]byte, 65536)
 	for {
@@ -81,8 +95,11 @@ func TraverseConfiguration(c *Conn, reg *schema.Registry, protocol int32, hooks 
 			case "custom_payload":
 				channel := r.String(32767)
 				data := r.Rest()
+				if debugConfig() {
+					fmt.Fprintf(stderr(), "[cfg-dbg] payload ch=%s len=%d hex=%x\n", channel, len(data), data)
+				}
 				if hooks.OnPayload != nil {
-					if resp, respond := hooks.OnPayload(channel, data); respond {
+					if resp, respond := hooks.OnPayload(channel, data, sendPayload); respond {
 						out := wire.NewWriterCap(len(resp) + 32)
 						outID, ok := reg.PacketID("configuration", "toServer", "custom_payload")
 						if !ok {

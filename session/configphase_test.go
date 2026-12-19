@@ -73,7 +73,7 @@ func TestConfigurationTraversal765(t *testing.T) {
 
 	var payloadSeen string
 	hooks := &ConfigHooks{
-		OnPayload: func(channel string, data []byte) ([]byte, bool) {
+		OnPayload: func(channel string, data []byte, send func(ch string, payload []byte) error) ([]byte, bool) {
 			payloadSeen = channel
 			return []byte{7, 7}, true
 		},
