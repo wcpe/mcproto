@@ -1,5 +1,6 @@
 package modproto
 
+
 // session 集成胶水：把画像转成登录插件应答闭包与进 play 首批包序列。
 
 // LoginHandler 构造 session.LoginRequest.LoginPluginHandler 闭包。
@@ -30,6 +31,15 @@ func LoginHandler(profile SimProfile) func(messageID int32, channel string, data
 // 顺序：minecraft:register 通道注册 → minecraft:brand 品牌上报。
 // 返回 (channel, data) 对列表，调用方逐条走 custom_payload 发出。
 func PlayAnnounce(profile SimProfile) [][2]string {
+	// forge 画像不发 play 宣告：FML3 通道协商在 login 阶段已完整完成，
+	// 且真机实证 forge-1.20.1-47.3.0 服务端在 play 早期收到任何
+	// custom_payload（含逐字节正确的 register/brand）即 DecoderException
+	// 踢出连接——vanilla 系服务端（Paper）同样字节则完全正常。
+	// TODO(forge-play-payload): 根因未明（疑 forge play 态 strict 解码），
+	// 需真实 forge 客户端抓包对照后定论。
+	if profile.Loader == LoaderForge {
+		return nil
+	}
 	channels := ChannelsForLoader(profile)
 	out := [][2]string{}
 	if len(channels) > 0 {

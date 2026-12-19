@@ -44,11 +44,14 @@ func TestLoginHandlerForgeFlow(t *testing.T) {
 }
 
 func TestPlayAnnounceSequence(t *testing.T) {
-	profile := SimProfile{
-		Loader:   LoaderForge,
-		Channels: []string{"mymod:net"},
+	// forge 画像：FML3 协商在 login 完成，play 宣告跳过——
+	// forge 服务端 play 早期 custom_payload 即踢出（真机实证，TODO 根因待查）
+	forge := PlayAnnounce(SimProfile{Loader: LoaderForge, Channels: []string{"mymod:net"}})
+	if forge != nil {
+		t.Errorf("forge 画像应跳过 play 宣告: %v", forge)
 	}
-	seq := PlayAnnounce(profile)
+	// fabric 画像：register + brand 正常宣告
+	seq := PlayAnnounce(SimProfile{Loader: LoaderFabric, Channels: []string{"mymod:net"}})
 	if len(seq) != 2 {
 		t.Fatalf("宣告序列长度 %d", len(seq))
 	}
@@ -57,9 +60,6 @@ func TestPlayAnnounceSequence(t *testing.T) {
 	}
 	if seq[1][0] != ClientBrandChannel {
 		t.Errorf("次条应为 brand: %q", seq[1][0])
-	}
-	if DecodeBrand([]byte(seq[1][1])) != "forge" {
-		t.Errorf("brand 内容 %q", seq[1][1])
 	}
 	channels := ParseChannelRegistration([]byte(seq[0][1]))
 	hasCustom := false
