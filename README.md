@@ -1,0 +1,84 @@
+# mcproto
+
+高性能、多版本 Minecraft 协议库（Go）。数据驱动 schema 体系覆盖协议号 763-774（1.20.1 → 1.21.11 共 12 个版本），支持离线登录、mod 加载器协商（Forge FML3 / NeoForge / Fabric）与自定义通道扩展，为压测机器人、协议 mock、无头客户端等工具链提供地基。
+
+[![Go Reference](https://pkg.go.dev/badge/github.com/wcpe/mcproto.svg)](https://pkg.go.dev/github.com/wcpe/mcproto)
+[![Release](https://img.shields.io/github/v/release/wcpe/mcproto)](https://github.com/wcpe/mcproto/releases)
+[![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
+## 特性
+
+- **多版本一体**：763/764/765/766/767/768/769/770/771/772/773/774 全协议号内嵌 schema，注册表协商，客户端可按任意受支持版本号握手
+- **性能优先**：帧解码零拷贝、移动包快速路径、写合并、无每包反射——热路径编译期直连（protogen 静态生成 + 解释引擎双路径字节级一致性回归）
+- **mod 生态**：Forge FML3 完整握手状态机（真机验证）、NeoForge configuration 阶段类型化协商、Fabric 通道同步、modlist 上报与 register/brand 宣告
+- **完整登录**：离线模式全实现，正版验证留拖拽接口（TODO 挂点）
+- **765+ configuration 阶段**：registry_data/feature_flags/known_packs 协商穿越，新版本进游必备
+- **自定义通道**：custom_payload 双向收发挂点，支持 mod 自定义协议扩展
+- **testkit**：可编程假服务器基建——vanilla 登录全放行 + FML3 服务端侧，协议 mock 测试开箱即用
+
+## 安装
+
+```bash
+go get github.com/wcpe/mcproto@latest
+```
+
+Go modules 原生以 git tag 为版本，公开仓由 proxy.golang.org 自动索引，无需任何额外 registry。
+
+## 最小用例
+
+```go
+package main
+
+import (
+	"time"
+
+	"github.com/wcpe/mcproto/session"
+	"github.com/wcpe/mcproto/version"
+)
+
+func main() {
+	c, err := session.Dial("127.0.0.1:25565", 5*time.Second, 64)
+	if err != nil {
+		panic(err)
+	}
+	_, err = session.PerformHandshakeAndLogin(c, session.LoginRequest{
+		ProtocolVersion: 763, // 1.20.1
+		Address:         "127.0.0.1",
+		Port:            25565,
+		Username:        "testbot",
+	})
+	if err != nil {
+		panic(err)
+	}
+	// 进入 play 态——版本无关会话层接管 keepalive/传送确认
+	_ = version.NewRegistry()
+	// 详见 API.md 与 docs/
+}
+```
+
+mod 客户端模拟（Forge 身份进服）：
+
+```go
+req := session.LoginRequest{
+	// ...
+	AddressSuffix:      "\x00FML3\x00", // forge 客户端身份标记
+	LoginPluginHandler: modproto.LoginHandler(profile),
+}
+```
+
+完整 API 面见 [API.md](API.md)，架构与新版本接入流程见 [docs/](docs/)。
+
+## 版本与发布
+
+tag 自推导发声：main 分支按 Conventional Commits 自动推导 SemVer——`feat` 升 minor、`fix`/`perf` 升 patch、其余类型不发声，自动打 tag + GitHub Release。消费方 `go.mod` 钉版本号即可。
+
+## 真实验证矩阵
+
+- Forge 1.20.1（forge-47.3.0）：FML3 握手全序列 + play 宣告，服务器日志 Handshake complete 实证
+- NeoForge 21.1.x：configuration 协商 + 进游
+- Paper 1.21.11（协议 774）：最新版进游 + 30 bot 规模在线
+- 字节级：12 版本 schema 往返一致性回归 + 覆盖审计零盲区
+
+## License
+
+[MIT](LICENSE)
