@@ -1,0 +1,385 @@
+package schema
+
+import (
+	"encoding/json"
+	"fmt"
+)
+
+// Type 是 schema 类型代数的统一表示：
+// 原生类型是字符串（如 "varint"、"i32"）；
+// 构造子是 [tag, args] 二元组（如 ["array", {"type":"u8","count":3}]）。
+// 命名引用也是字符串（在类型注册表中查表）——解析时靠注册表区分原生与引用。
+type Type interface{ typeNode() }
+
+// Native 原生或引用类型的名称。
+type Native string
+
+func (Native) typeNode() {}
+
+// Container 字段序列容器。
+type Container struct {
+	Fields []Field
+}
+
+func (*Container) typeNode() {}
+
+// Field 容器单字段；Anon 标记匿名内联字段（字段内容提升到父级）。
+type Field struct {
+	Name string
+	Type Type
+	Anon bool
+}
+
+// Array 数组：count 定长 / CountType 前缀变长 / 顶层续位终止由 buffer 形态表达。
+type Array struct {
+	Type      Type
+	Count     int64  // 固定长度；<=0 表示非定长
+	CountType Type   // 长度前缀类型（如 varint）
+	CountExpr string // minecraft-data 1.21.x 偶见 count 为字段引用表达式，解释期求值
+}
+
+func (*Array) typeNode() {}
+
+// Switch 按判别字段值分派类型。
+type Switch struct {
+	CompareTo string
+	Fields    map[string]Type
+	Default   Type // 可为 nil
+}
+
+func (*Switch) typeNode() {}
+
+// Option 可选值：bool 前缀 + 存在时跟随内容。
+type Option struct {
+	Type Type
+}
+
+func (*Option) typeNode() {}
+
+// Buffer 字节缓冲：CountType 长度前缀 / restBuffer 原生收尾。
+type Buffer struct {
+	CountType Type
+	Count     int64
+}
+
+func (*Buffer) typeNode() {}
+
+// Bitfield 位段打包。
+type Bitfield struct {
+	Entries []BitEntry
+}
+
+func (*Bitfield) typeNode() {}
+
+// BitEntry 位段单字段。
+type BitEntry struct {
+	Name   string
+	Size   int
+	Signed bool
+}
+
+// Mapper 值映射：按底层类型读写后映射为语义值（字符串枚举或数字）。
+type Mapper struct {
+	Type     Type
+	Mappings map[string]string // hex/数字 -> 语义名
+}
+
+func (*Mapper) typeNode() {}
+
+// Count 计入型：写入时把目标字段的值长度写进本字段（如 metadata count）。
+type Count struct {
+	Type     Type
+	CountFor string
+}
+
+func (*Count) typeNode() {}
+
+// EntityMetadataLoop 实体元数据循环项，直到 endVal 哨兵。
+type EntityMetadataLoop struct {
+	EndVal int64
+	Type   Type
+}
+
+func (*EntityMetadataLoop) typeNode() {}
+
+// TopBitSetTerminatedArray 顶层续位终止数组（minecraft-data 特有压缩形态）。
+type TopBitSetTerminatedArray struct {
+	Buffer Type
+}
+
+func (*TopBitSetTerminatedArray) typeNode() {}
+
+// RegistryEntryHolder 注册表引用（1.20.5+ 引入：id 或内联数据二态）。
+type RegistryEntryHolder struct {
+	Coder  Type // 内联数据结构
+	IdType Type // 注册表 id 类型（通常 varint）
+}
+
+func (*RegistryEntryHolder) typeNode() {}
+
+// RegistryEntryHolderSet 注册表集合引用（id+1 或内联 id 列表）。
+type RegistryEntryHolderSet struct {
+	Base Type
+}
+
+func (*RegistryEntryHolderSet) typeNode() {}
+
+// ErrorOr 值或错误二态（login 登录校验等）。
+type ErrorOr struct {
+	Type Type
+}
+
+func (*ErrorOr) typeNode() {}
+
+// ---- schema 文件解析 ----
+
+// File 一份 protocol.json 的反序列化形态。
+type File struct {
+	Types       map[string]json.RawMessage            `json:"types"`
+	Handshaking *StateTypes                           `json:"handshaking"`
+	Status      *StateTypes                           `json:"status"`
+	Login       *StateTypes                           `json:"login"`
+	Play        *StateTypes                           `json:"play"`
+}
+
+// StateTypes 单状态的包定义。
+type StateTypes struct {
+	ToServer Direction `json:"toServer"`
+	ToClient Direction `json:"toClient"`
+}
+
+// Direction 单方向类型集合。
+type Direction struct {
+	Types map[string]json.RawMessage `json:"types"`
+}
+
+// ParseType 把 protocol.json 的类型 JSON 解析为 Type 代数树。
+// 原生形式：string；构造子形式：[ "tag", args ]。
+func ParseType(raw json.RawMessage) (Type, error) {
+	// 先试字符串
+	var name string
+	if err := json.Unmarshal(raw, &name); err == nil {
+		return Native(name), nil
+	}
+	// 构造子数组
+	var arr []json.RawMessage
+	if err := json.Unmarshal(raw, &arr); err != nil || len(arr) != 2 {
+		return nil, fmt.Errorf("类型既非字符串亦非二元构造子: %.80s", raw)
+	}
+	var tag string
+	if err := json.Unmarshal(arr[0], &tag); err != nil {
+		return nil, fmt.Errorf("构造子 tag 非字符串: %w", err)
+	}
+	args := arr[1]
+	switch tag {
+	case "container":
+		var fields []struct {
+			Name string          `json:"name"`
+			Type json.RawMessage `json:"type"`
+			Anon bool            `json:"anon"`
+		}
+		if err := json.Unmarshal(args, &fields); err != nil {
+			return nil, err
+		}
+		c := &Container{}
+		for _, f := range fields {
+			ft, err := ParseType(f.Type)
+			if err != nil {
+				return nil, fmt.Errorf("container 字段 %s: %w", f.Name, err)
+			}
+			c.Fields = append(c.Fields, Field{Name: f.Name, Type: ft, Anon: f.Anon})
+		}
+		return c, nil
+	case "array":
+		var a struct {
+			Type      json.RawMessage `json:"type"`
+			Count     int64           `json:"count"`
+			CountType json.RawMessage `json:"countType"`
+			CountRef  string          `json:"countExpr"`
+		}
+		if err := json.Unmarshal(args, &a); err != nil {
+			return nil, err
+		}
+		out := &Array{Count: a.Count, CountExpr: a.CountRef}
+		if len(a.Type) > 0 {
+			t, err := ParseType(a.Type)
+			if err != nil {
+				return nil, err
+			}
+			out.Type = t
+		}
+		if len(a.CountType) > 0 {
+			ct, err := ParseType(a.CountType)
+			if err != nil {
+				return nil, err
+			}
+			out.CountType = ct
+		}
+		return out, nil
+	case "switch":
+		var sw struct {
+			CompareTo string                     `json:"compareTo"`
+			Fields    map[string]json.RawMessage `json:"fields"`
+			Default   json.RawMessage            `json:"default"`
+		}
+		if err := json.Unmarshal(args, &sw); err != nil {
+			return nil, err
+		}
+		out := &Switch{CompareTo: sw.CompareTo, Fields: map[string]Type{}}
+		for k, v := range sw.Fields {
+			t, err := ParseType(v)
+			if err != nil {
+				return nil, fmt.Errorf("switch 分支 %s: %w", k, err)
+			}
+			out.Fields[k] = t
+		}
+		if len(sw.Default) > 0 && string(sw.Default) != "null" {
+			t, err := ParseType(sw.Default)
+			if err != nil {
+				return nil, err
+			}
+			out.Default = t
+		}
+		return out, nil
+	case "option":
+		t, err := ParseType(args)
+		if err != nil {
+			return nil, err
+		}
+		return &Option{Type: t}, nil
+	case "buffer":
+		var b struct {
+			CountType json.RawMessage `json:"countType"`
+			Count     int64           `json:"count"`
+		}
+		if err := json.Unmarshal(args, &b); err != nil {
+			return nil, err
+		}
+		out := &Buffer{Count: b.Count}
+		if len(b.CountType) > 0 {
+			ct, err := ParseType(b.CountType)
+			if err != nil {
+				return nil, err
+			}
+			out.CountType = ct
+		}
+		return out, nil
+	case "bitfield":
+		var entries []struct {
+			Name   string `json:"name"`
+			Size   int    `json:"size"`
+			Signed bool   `json:"signed"`
+		}
+		if err := json.Unmarshal(args, &entries); err != nil {
+			return nil, err
+		}
+		bf := &Bitfield{}
+		for _, e := range entries {
+			bf.Entries = append(bf.Entries, BitEntry(e))
+		}
+		return bf, nil
+	case "mapper":
+		var m struct {
+			Type     json.RawMessage   `json:"type"`
+			Mappings map[string]string `json:"mappings"`
+		}
+		if err := json.Unmarshal(args, &m); err != nil {
+			return nil, err
+		}
+		t, err := ParseType(m.Type)
+		if err != nil {
+			return nil, err
+		}
+		return &Mapper{Type: t, Mappings: m.Mappings}, nil
+	case "count":
+		var cn struct {
+			Type     json.RawMessage `json:"type"`
+			CountFor string          `json:"countFor"`
+		}
+		if err := json.Unmarshal(args, &cn); err != nil {
+			return nil, err
+		}
+		t, err := ParseType(cn.Type)
+		if err != nil {
+			return nil, err
+		}
+		return &Count{Type: t, CountFor: cn.CountFor}, nil
+	case "entityMetadataLoop":
+		var em struct {
+			EndVal int64           `json:"endVal"`
+			Type   json.RawMessage `json:"type"`
+		}
+		if err := json.Unmarshal(args, &em); err != nil {
+			return nil, err
+		}
+		t, err := ParseType(em.Type)
+		if err != nil {
+			return nil, err
+		}
+		return &EntityMetadataLoop{EndVal: em.EndVal, Type: t}, nil
+	case "topBitSetTerminatedArray":
+		var tb struct {
+			Buffer json.RawMessage `json:"buffer"`
+		}
+		if err := json.Unmarshal(args, &tb); err != nil {
+			return nil, err
+		}
+		out := &TopBitSetTerminatedArray{}
+		if len(tb.Buffer) > 0 {
+			b, err := ParseType(tb.Buffer)
+			if err != nil {
+				return nil, err
+			}
+			out.Buffer = b
+		}
+		return out, nil
+	case "registryEntryHolder":
+		var rh struct {
+			Coder  json.RawMessage `json:"coder"`
+			IdType json.RawMessage `json:"idType"`
+		}
+		if err := json.Unmarshal(args, &rh); err != nil {
+			return nil, err
+		}
+		out := &RegistryEntryHolder{}
+		if len(rh.Coder) > 0 {
+			c, err := ParseType(rh.Coder)
+			if err != nil {
+				return nil, err
+			}
+			out.Coder = c
+		}
+		if len(rh.IdType) > 0 {
+			it, err := ParseType(rh.IdType)
+			if err != nil {
+				return nil, err
+			}
+			out.IdType = it
+		}
+		return out, nil
+	case "registryEntryHolderSet":
+		var rs struct {
+			Base json.RawMessage `json:"base"`
+		}
+		if err := json.Unmarshal(args, &rs); err != nil {
+			return nil, err
+		}
+		out := &RegistryEntryHolderSet{}
+		if len(rs.Base) > 0 {
+			b, err := ParseType(rs.Base)
+			if err != nil {
+				return nil, err
+			}
+			out.Base = b
+		}
+		return out, nil
+	case "errorOr":
+		t, err := ParseType(args)
+		if err != nil {
+			return nil, err
+		}
+		return &ErrorOr{Type: t}, nil
+	default:
+		return nil, fmt.Errorf("未知构造子: %s", tag)
+	}
+}
