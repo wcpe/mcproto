@@ -20,7 +20,7 @@ func LoginHandler(profile SimProfile) func(messageID int32, channel string, data
 			if !ok {
 				return nil, false
 			}
-			return EncodeForgeWrapper(w.Channel, w.Index, body), true
+			return EncodeForgeWrapper(w.Channel, body), true
 		}
 		return nil, false
 	}

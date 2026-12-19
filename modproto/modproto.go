@@ -46,7 +46,7 @@ func DecodeBrand(data []byte) string {
 
 // ModDefinition 一个模拟安装的 mod。
 type ModDefinition struct {
-	ID      string // modid 如 "allincore"
+	ID      string // modid 如 "examplemod"
 	Version string // 版本串如 "1.0.0"
 }
 

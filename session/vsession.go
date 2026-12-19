@@ -16,6 +16,9 @@ type VersionedConn struct {
 	Reg        *schema.Registry
 	Protocol   int32
 	OnTeleport func(x, y, z float64)
+	// OnCustomPayload 自定义负载回调（mod 通道流量）。
+	// 返回 true 表示已消费（不再视为未处理包）。
+	OnCustomPayload func(channel string, data []byte) bool
 }
 
 // NewVersionedConn 包装已有连接为版本无关会话。
@@ -138,6 +141,16 @@ func (v *VersionedConn) HandleFrame(payload []byte) (string, bool, error) {
 		return fmt.Sprintf("unknown_%#x", id), false, nil
 	}
 	switch name {
+	case "custom_payload":
+		if v.OnCustomPayload == nil {
+			return name, false, nil
+		}
+		channel := r.String(32767)
+		data := r.Rest()
+		if v.OnCustomPayload(channel, data) {
+			return name, true, nil
+		}
+		return name, false, nil
 	case "keep_alive":
 		// 回应：serverbound keepalive 同值返回
 		kaID, ok := v.Reg.PacketID("play", "toServer", "keep_alive")
