@@ -15,9 +15,7 @@ import (
 // 审计从此不是一次性文档而是持续回归。
 func TestAuditNativeCoverage(t *testing.T) {
 	// 已知盲区白名单（修复后从此表移除即倒逼测试更新）
-	knownGaps := map[string]string{
-		"lpVec3": "1.21.2+ spawn_entity velocity 打包向量（protodef 原生，773/774 引入）",
-	}
+	knownGaps := map[string]string{}
 	// 真原生类型（解释器已实现）——native 占位出现在这些名字下是合法的
 	trueNatives := map[string]bool{
 		"bool": true, "i8": true, "u8": true, "i16": true, "u16": true,
@@ -29,6 +27,7 @@ func TestAuditNativeCoverage(t *testing.T) {
 		"registryEntryHolder": true, "registryEntryHolderSet": true,
 		"array": true, "container": true, "switch": true, "mapper": true,
 		"bitfield": true, "buffer": true, "option": true, "count": true, "bitflags": true,
+		"lpVec3": true,
 	}
 	// 各版本 types 里值为 "native" 的命名类型清单 vs 已知盲区比对
 	found := map[string][]int{}
