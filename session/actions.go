@@ -1,7 +1,10 @@
 package session
 
 import (
+	"fmt"
 	"time"
+
+	"github.com/wcpe/mcproto/internal/wire"
 )
 
 // 原版内容操作语义层：挖掘、实体交互、聊天命令等高频动作原语。
@@ -145,4 +148,19 @@ func (v *VersionedConn) SetFlying(onGround bool) error {
 // inputs 位掩码按位序：forward/backward/left/right/jump/shift/sprint。
 func (v *VersionedConn) PlayerInput(inputs uint8) error {
 	return v.SendPlay("player_input", map[string]any{"inputs": inputs})
+}
+
+// SendCustomPayload play 态自定义负载发送（mod 通道客户端主动上行）。
+// mod 协议包收发 API 的协议侧底座：fabric 通道注册同步、neoforge 协商、
+// 插件消息通道业务流量都经此上行。
+func (v *VersionedConn) SendCustomPayload(channel string, data []byte) error {
+	id, ok := v.Reg.PacketID("play", "toServer", "custom_payload")
+	if !ok {
+		return fmt.Errorf("协议 %d 无 serverbound custom_payload", v.Protocol)
+	}
+	w := wire.NewWriterCap(len(data) + 32)
+	w.VarInt(id)
+	w.String(channel)
+	w.Write(data)
+	return v.Send(w.Bytes())
 }
