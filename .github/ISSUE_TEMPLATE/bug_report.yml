@@ -1,0 +1,30 @@
+name: 缺陷报告
+description: 协议编解码错误、连接异常、兼容性问题
+title: "fix: "
+labels: ["bug"]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: 协议版本
+      description: 出问题的协议号与游戏版本（如 763 / 1.20.1）
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: 复现步骤
+      description: 最小复现路径；附服务器类型（vanilla/paper/folia/forge/fabric/neoforge）与离线/在线模式
+    validations:
+      required: true
+  - type: textarea
+    id: expect
+    attributes:
+      label: 期望行为与实际行为
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: 证据
+      description: 日志/抓包/字节序列十六进制；禁止粘贴密钥、内网地址、真实机器路径
