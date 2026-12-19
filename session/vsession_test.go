@@ -7,7 +7,7 @@ import (
 
 	"github.com/wcpe/mcproto/data"
 	"github.com/wcpe/mcproto/schema"
-	"github.com/wcpe/mcproto/wire"
+	"github.com/wcpe/mcproto/internal/wire"
 )
 
 func load763(t *testing.T) *schema.Registry {

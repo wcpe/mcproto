@@ -3,7 +3,7 @@ package session
 import (
 	"time"
 
-	"github.com/wcpe/mcproto/wire"
+	"github.com/wcpe/mcproto/internal/wire"
 )
 
 // play 态 keepalive 与传送确认。

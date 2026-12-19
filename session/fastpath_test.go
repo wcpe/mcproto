@@ -5,7 +5,7 @@ import (
 
 	"github.com/wcpe/mcproto/data"
 	"github.com/wcpe/mcproto/schema"
-	"github.com/wcpe/mcproto/wire"
+	"github.com/wcpe/mcproto/internal/wire"
 )
 
 // 静态快速路径与解释器输出字节级一致性——性能优化不得以字节差异为代价。

@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/wcpe/mcproto/wire"
+	"github.com/wcpe/mcproto/internal/wire"
 )
 
 // fakeLoginServer 实现最小协议应答：读握手与登录开始，按需下发

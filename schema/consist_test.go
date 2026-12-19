@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/wcpe/mcproto/data"
-	"github.com/wcpe/mcproto/wire"
+	"github.com/wcpe/mcproto/internal/wire"
 )
 
 // 一致性核心验证：关键业务包在全版本上的解释引擎 写→读 字节级往返。

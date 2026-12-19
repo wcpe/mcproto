@@ -4,7 +4,7 @@ import (
 	"fmt"
 
 	"github.com/wcpe/mcproto/schema"
-	"github.com/wcpe/mcproto/wire"
+	"github.com/wcpe/mcproto/internal/wire"
 )
 
 // VersionedConn 版本无关会话连接：包 id 按 schema 包表查，
