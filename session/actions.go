@@ -1,0 +1,115 @@
+package session
+
+import (
+	"time"
+)
+
+// 原版内容操作语义层：挖掘、实体交互、聊天命令等高频动作原语。
+// 全部走 schema 驱动版本无关编码，版本字段差异由数据层吸收。
+// 离线模式服务器接受空签名聊天；在线模式签名流程属正版验证挂点范围。
+
+// Chat 发送聊天消息（离线服空签名形态）。
+func (v *VersionedConn) Chat(message string) error {
+	return v.SendPlay("chat_message", map[string]any{
+		"message":      message,
+		"timestamp":    time.Now().UnixMilli(),
+		"salt":         int64(0),
+		"signature":    nil,
+		"offset":       int64(0),
+		"acknowledged": []byte{0, 0, 0},
+	})
+}
+
+// Command 发送斜杠命令（不带前导斜杠）。
+func (v *VersionedConn) Command(cmd string) error {
+	return v.SendPlay("chat_command", map[string]any{
+		"command":            cmd,
+		"timestamp":          time.Now().UnixMilli(),
+		"salt":               int64(0),
+		"argumentSignatures": []any{},
+		"messageCount":       int64(0),
+		"acknowledged":       []byte{0, 0, 0},
+	})
+}
+
+// Attack 攻击实体。
+func (v *VersionedConn) Attack(entityID int32, sneaking bool) error {
+	return v.SendPlay("use_entity", map[string]any{
+		"target":   int64(entityID),
+		"mouse":    int64(1),
+		"sneaking": sneaking,
+	})
+}
+
+// Interact 交互实体（hand 0=主手 1=副手）。
+func (v *VersionedConn) Interact(entityID int32, hand int32, sneaking bool) error {
+	return v.SendPlay("use_entity", map[string]any{
+		"target":   int64(entityID),
+		"mouse":    int64(0),
+		"hand":     int64(hand),
+		"sneaking": sneaking,
+	})
+}
+
+// InteractAt 带命中点交互实体。
+func (v *VersionedConn) InteractAt(entityID int32, x, y, z float32, hand int32, sneaking bool) error {
+	return v.SendPlay("use_entity", map[string]any{
+		"target":   int64(entityID),
+		"mouse":    int64(2),
+		"x":        x,
+		"y":        y,
+		"z":        z,
+		"hand":     int64(hand),
+		"sneaking": sneaking,
+	})
+}
+
+// DigStatus 挖掘状态机原语。
+type DigStatus int32
+
+const (
+	DigStart          DigStatus = 0
+	DigCancel         DigStatus = 1
+	DigFinish         DigStatus = 2
+	DigDropStack      DigStatus = 3
+	DigDropItem       DigStatus = 4
+	DigUseItem        DigStatus = 5
+	DigSwapItemInHand DigStatus = 6
+)
+
+// Dig 挖掘与物品使用动作（sequence 为放置/挖掘序号）。
+func (v *VersionedConn) Dig(status DigStatus, x, y, z int32, face int8, sequence int32) error {
+	return v.SendPlay("block_dig", map[string]any{
+		"status":   int64(status),
+		"location": PosValue(x, y, z),
+		"face":     int64(face),
+		"sequence": int64(sequence),
+	})
+}
+
+// SwingArm 挥臂动画（0=主手 1=副手）。
+func (v *VersionedConn) SwingArm(hand int32) error {
+	return v.SendPlay("arm_animation", map[string]any{"hand": int64(hand)})
+}
+
+// EntityAction 实体动作（start_sneaking 等语义名，mapper 自动反映射）。
+func (v *VersionedConn) EntityAction(entityID int32, action string) error {
+	return v.SendPlay("entity_action", map[string]any{
+		"entityId":  int64(entityID),
+		"actionId":  action,
+		"jumpBoost": int64(0),
+	})
+}
+
+// UseItem 使用物品（右键空挥/放置物品的 use_item 包）。
+func (v *VersionedConn) UseItem(hand int32, sequence int32) error {
+	return v.SendPlay("use_item", map[string]any{
+		"hand":     int64(hand),
+		"sequence": int64(sequence),
+	})
+}
+
+// PosValue 构造 position bitfield 值（schema 解释器期望的形态）。
+func PosValue(x, y, z int32) map[string]any {
+	return map[string]any{"x": int64(x), "y": int64(y), "z": int64(z)}
+}
