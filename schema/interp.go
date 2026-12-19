@@ -1,6 +1,7 @@
 package schema
 
 import (
+	"math"
 	"encoding/json"
 	"fmt"
 	"strconv"
@@ -351,6 +352,43 @@ func readNative(reg *Registry, name string, r *wire.Reader, sc *scope) (any, err
 		// minecraft-data 语义为存在则完整 nbt。此处按回退一字节后整读处理。
 		v := nbt.ReadNetworkRoot(r)
 		return v, r.Err()
+	case "lpVec3":
+		// 1.21.2+ 量化速度向量（spawn_entity velocity）：
+		// 首字节含 scale 低 2 位与续位标记，48 位打包三分量，
+		// 大 scale 时续 varint。零向量特判单字节 0。
+		a := r.Byte()
+		if r.Err() != nil {
+			return nil, r.Err()
+		}
+		if a == 0 {
+			return map[string]any{"x": 0.0, "y": 0.0, "z": 0.0}, nil
+		}
+		b := r.Byte()
+		c := uint32(r.Int32())
+		if r.Err() != nil {
+			return nil, r.Err()
+		}
+		packed := int64(c)*65536 + int64(b)<<8 + int64(a)
+		scale := int64(a & 3)
+		if a&4 == 4 {
+			vi := r.VarInt()
+			if r.Err() != nil {
+				return nil, r.Err()
+			}
+			scale = int64(vi)*4 + scale
+		}
+		const maxQ = 32766.0
+		unpack := func(p int64, shift uint) float64 {
+			qi := int64(math.Floor(float64(p) / math.Pow(2, float64(shift)))) % 0x8000
+		q := math.Min(float64(qi), maxQ)
+			return (q * 2.0 / maxQ) - 1.0
+		}
+		fs := float64(scale)
+		return map[string]any{
+			"x": unpack(packed, 3) * fs,
+			"y": unpack(packed, 18) * fs,
+			"z": unpack(packed, 33) * fs,
+		}, nil
 	case "void":
 		return nil, nil
 	}
@@ -751,6 +789,58 @@ func writeNative(reg *Registry, name string, v any, w *wire.Writer, sc *scope) e
 	case "UUID":
 		if u, ok := v.([16]byte); ok {
 			w.Write(u[:])
+		}
+	case "lpVec3":
+		// 读侧的逆变换：量化打包+scale 续位编码
+		m, ok := v.(map[string]any)
+		if !ok {
+			return fmt.Errorf("lpVec3 需要 map{x,y,z}，实得 %T", v)
+		}
+		num := func(key string) float64 {
+			switch t := m[key].(type) {
+			case float64:
+				return t
+			case float32:
+				return float64(t)
+			case int:
+				return float64(t)
+			case int64:
+				return float64(t)
+			}
+			return 0
+		}
+		const absMin = 3.051944088384301e-5
+		const absMax = 1.7179869183e10
+		const maxQ = 32766.0
+		san := func(f float64) float64 {
+			if math.IsNaN(f) {
+				return 0
+			}
+			return math.Max(-absMax, math.Min(f, absMax))
+		}
+		x, y, z := san(num("x")), san(num("y")), san(num("z"))
+		maxv := math.Max(math.Abs(x), math.Max(math.Abs(y), math.Abs(z)))
+		if maxv < absMin {
+			w.Byte(0)
+			return nil
+		}
+		scale := math.Ceil(maxv)
+		needsCont := scale > 3
+		var markers int64
+		if needsCont {
+			markers = int64(math.Mod(scale, 4)) | 4
+		} else {
+			markers = int64(scale)
+		}
+		pack := func(f float64) int64 {
+			return int64(math.Round((f/scale*0.5+0.5)*maxQ))
+		}
+		packed := markers + pack(x)*0x8 + pack(y)*0x40000 + pack(z)*0x200000000
+		w.Byte(byte(packed % 0x100))
+		w.Byte(byte((packed / 0x100) % 0x100))
+		w.Int32(int32((packed / 0x10000) % 0x100000000))
+		if needsCont {
+			w.VarInt(int32(int64(scale) / 4))
 		}
 	case "restBuffer", "buffer":
 		if b, ok := v.([]byte); ok {
