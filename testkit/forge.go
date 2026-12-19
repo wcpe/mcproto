@@ -9,6 +9,7 @@ package testkit
 // wrapper(resloc fml:handshake + varint index + S2CModList body)
 func buildForgeModListRequest() []byte {
 	var ml []byte
+	ml = append(ml, 1) // SimpleChannel 鉴别符：S2CModList=1
 	ml = appendVarint(ml, 2) // mods count
 	for _, m := range []string{"minecraft", "forge"} {
 		ml = appendVarint(ml, len(m))
@@ -70,7 +71,13 @@ func ValidateForgeReply(resp []byte) (bool, string) {
 		return false, "目标通道错误: " + ch
 	}
 	body := data[off2+1:]
-	if len(body) < 1 || body[0] == 0 {
+	if len(body) < 2 {
+		return false, "modlist reply 过短"
+	}
+	if body[0] != 2 {
+		return false, "应答鉴别符非 C2SModListReply(2)"
+	}
+	if body[1] == 0 {
 		return false, "modlist reply 空 mods"
 	}
 	return true, "modlist reply 有效"
