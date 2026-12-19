@@ -5,6 +5,7 @@ package version
 
 import (
 	"fmt"
+	"sync"
 
 	"github.com/wcpe/mcproto/data"
 	"github.com/wcpe/mcproto/schema"
@@ -12,6 +13,7 @@ import (
 
 // Registry 版本注册表：协议号 → 装载后的 schema 注册表（懒装载+缓存）。
 type Registry struct {
+	mu      sync.RWMutex
 	schemas map[int32]*schema.Registry
 }
 
@@ -41,12 +43,14 @@ func Nearest(protocol int32) int32 {
 	return best
 }
 
-// Load 装载指定协议号 schema（并发安全懒缓存——单写多读场景用先填后读规避竞争，
-// 压测编排为单线程装载语义，并发装载需求出现时再加锁）。
+// Load 装载指定协议号 schema（并发安全懒缓存——多 bot 共享同一 Registry 是正路）。
 func (r *Registry) Load(protocol int32) (*schema.Registry, error) {
+	r.mu.RLock()
 	if reg, ok := r.schemas[protocol]; ok {
+		r.mu.RUnlock()
 		return reg, nil
 	}
+	r.mu.RUnlock()
 	if !Supported(protocol) {
 		return nil, fmt.Errorf("协议号 %d 不受支持（最近支持版本 %d = %s）", protocol, Nearest(protocol), data.GameVersion[Nearest(protocol)])
 	}
@@ -58,7 +62,14 @@ func (r *Registry) Load(protocol int32) (*schema.Registry, error) {
 	if err != nil {
 		return nil, fmt.Errorf("协议号 %d schema 装载失败: %w", protocol, err)
 	}
+	// 双检：并发装载同版本时后者覆盖前者（同值无危害）
+	r.mu.Lock()
+	if existing, ok := r.schemas[protocol]; ok {
+		r.mu.Unlock()
+		return existing, nil
+	}
 	r.schemas[protocol] = reg
+	r.mu.Unlock()
 	return reg, nil
 }
 
