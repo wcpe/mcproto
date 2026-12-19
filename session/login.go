@@ -105,7 +105,7 @@ func PerformHandshakeAndLogin(c *Conn, req LoginRequest) (*LoginResult, error) {
 			id := r.VarInt()
 			switch id {
 			case cbLoginDisconnect:
-				reason := r.String(262144)
+				reason := readReasonText(req.ProtocolVersion, r)
 				return nil, fmt.Errorf("%w: %s", ErrLoginDisconnected, reason)
 			case cbLoginEncryptionReq:
 				// TODO(在线模式): 离线实现不应收到此包；收到说明服务器
