@@ -113,3 +113,36 @@ func (v *VersionedConn) UseItem(hand int32, sequence int32) error {
 func PosValue(x, y, z int32) map[string]any {
 	return map[string]any{"x": int64(x), "y": int64(y), "z": int64(z)}
 }
+
+// VehicleMove 载具移动上报（骑乘状态的位置同步——x/y/z f64 + yaw/pitch f32，无 onGround）。
+func (v *VersionedConn) VehicleMove(x, y, z float64, yaw, pitch float32) error {
+	return v.SendPlay("vehicle_move", map[string]any{
+		"x": x, "y": y, "z": z, "yaw": yaw, "pitch": pitch,
+	})
+}
+
+// SteerVehicle 载具转向输入（ sideways/forward f32 + jump/sneak 位掩码 u8）。
+// flags 位：0x1=jump 0x2=sneak（wiki.vg 语义）。
+func (v *VersionedConn) SteerVehicle(sideways, forward float32, flags uint8) error {
+	return v.SendPlay("steer_vehicle", map[string]any{
+		"sideways": sideways, "forward": forward, "jump": flags,
+	})
+}
+
+// SteerBoat 船桨输入（左右桨独立 bool）。
+func (v *VersionedConn) SteerBoat(leftPaddle, rightPaddle bool) error {
+	return v.SendPlay("steer_boat", map[string]any{
+		"leftPaddle": leftPaddle, "rightPaddle": rightPaddle,
+	})
+}
+
+// SetFlying 纯落地状态上报（无位置无视角——最小移动保活包）。
+func (v *VersionedConn) SetFlying(onGround bool) error {
+	return v.SendPlay("flying", map[string]any{"onGround": onGround})
+}
+
+// PlayerInput 移动输入位掩码上报（1.21.x 起替代 steer_vehicle 的现代形态）。
+// inputs 位掩码按位序：forward/backward/left/right/jump/shift/sprint。
+func (v *VersionedConn) PlayerInput(inputs uint8) error {
+	return v.SendPlay("player_input", map[string]any{"inputs": inputs})
+}

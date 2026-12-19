@@ -237,6 +237,10 @@ func Read(reg *Registry, ty Type, r *wire.Reader, sc *scope) (any, error) {
 		return readBuffer(reg, t, r, sc)
 	case *Bitfield:
 		return readBitfield(reg, t, r, sc)
+	case *Bitflags:
+		// 读侧返回底层整数掩码——标志名语义由调用方按位序解释，
+		// 与写侧整数形态往返一致（幂等性测试依赖此对称）
+		return Read(reg, t.Type, r, sc)
 	case *Mapper:
 		raw, err := Read(reg, t.Type, r, sc)
 		if err != nil {
@@ -634,6 +638,18 @@ func Write(reg *Registry, ty Type, v any, w *wire.Writer, sc *scope) error {
 		return writeBuffer(reg, t, v, w, sc)
 	case *Bitfield:
 		return writeBitfield(reg, t, v, w)
+	case *Bitflags:
+		// 值形态：整数掩码，或 map[标志名]bool 按位序合成掩码
+		if m, ok := v.(map[string]any); ok {
+			var mask int64
+			for flag, bit := range t.Mappings {
+				if on, _ := m[flag].(bool); on {
+					mask |= 1 << uint(bit)
+				}
+			}
+			return writeScalar(reg, t.Type, mask, w, sc)
+		}
+		return writeScalar(reg, t.Type, v, w, sc)
 	case *Mapper:
 		// 反映射：语义名 -> 底层值
 		if s, ok := v.(string); ok {
