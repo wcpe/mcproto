@@ -82,7 +82,13 @@ func PerformHandshakeAndLogin(c *Conn, req LoginRequest) (*LoginResult, error) {
 	lw := wire.NewWriterCap(32)
 	lw.VarInt(0x00)
 	lw.String(req.Username)
-	lw.Bool(false) // has UUID = false（离线模式让服务器生成）
+	if req.ProtocolVersion >= 764 {
+		// 764+（1.20.2+）hello 布局：name + 固定 16 字节 UUID（无 bool 前缀）。
+		// 全零 UUID = 未指定，离线服务器按名生成。
+		lw.Write(make([]byte, 16))
+	} else {
+		lw.Bool(false) // has UUID = false（离线模式让服务器生成）
+	}
 	if err := c.Send(lw.Bytes()); err != nil {
 		return nil, fmt.Errorf("发送登录开始失败: %w", err)
 	}
@@ -133,8 +139,14 @@ func PerformHandshakeAndLogin(c *Conn, req LoginRequest) (*LoginResult, error) {
 				if len(uuidBytes) == 16 {
 					copy(res.UUID[:], uuidBytes)
 				}
-				if err := sm.Transition(StatePlay); err != nil {
-					return nil, err
+				if req.ProtocolVersion >= 764 {
+					// 764+（1.20.2+）须回 login acknowledged（serverbound 0x03 空体）
+					// 服务器才切入 configuration 阶段——缺它则双方互等死锁。
+					ack := wire.NewWriterCap(4)
+					ack.VarInt(0x03)
+					if err := c.Send(ack.Bytes()); err != nil {
+						return nil, fmt.Errorf("发送 login acknowledged 失败: %w", err)
+					}
 				}
 				return res, nil
 			default:

@@ -167,8 +167,9 @@ type File struct {
 	Types       map[string]json.RawMessage `json:"types"`
 	Handshaking *StateTypes                `json:"handshaking"`
 	Status      *StateTypes                `json:"status"`
-	Login       *StateTypes                `json:"login"`
-	Play        *StateTypes                `json:"play"`
+	Login         *StateTypes              `json:"login"`
+	Configuration *StateTypes              `json:"configuration"`
+	Play          *StateTypes              `json:"play"`
 }
 
 // StateTypes 单状态的包定义。
