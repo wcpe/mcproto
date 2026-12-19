@@ -83,6 +83,7 @@ func LoadFile(data []byte) (*Registry, error) {
 		{"handshake", f.Handshaking},
 		{"status", f.Status},
 		{"login", f.Login},
+		{"configuration", f.Configuration},
 		{"play", f.Play},
 	}
 	for _, se := range states {
