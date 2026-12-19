@@ -190,6 +190,16 @@ func ParseType(raw json.RawMessage) (Type, error) {
 	if err := json.Unmarshal(raw, &name); err == nil {
 		return Native(name), nil
 	}
+	// 字段描述符归一化：{"name":..., "type":...} 对象在类型位置等价于内层类型
+	// （名字仅作文档用途，编码形态不变）——新版本数据大量使用此形态
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &obj); err == nil {
+		if inner, ok := obj["type"]; ok {
+			if _, isString := obj["name"]; isString || len(obj) <= 2 {
+				return ParseType(inner)
+			}
+		}
+	}
 	// 构造子数组
 	var arr []json.RawMessage
 	if err := json.Unmarshal(raw, &arr); err != nil || len(arr) != 2 {
