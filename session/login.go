@@ -21,6 +21,10 @@ type LoginRequest struct {
 	Address         string // 握手包中宣告的地址（BC/代理转发依赖它路由）
 	Port            uint16
 	Username        string
+	// LoginPluginHandler 登录态插件请求应答挂点（mod 握手用）。
+	// nil 则统一以不理解拒绝（vanilla 语义）。
+	// 返回 understood=false 或 error 均按拒绝应答。
+	LoginPluginHandler func(messageID int32, channel string, data []byte) (responseData []byte, understood bool)
 	// TODO(在线模式): 正版验证时由 OnlineModeAuthenticator 提供
 	// Mojang session token / serverId hash 应答材料。
 }
@@ -102,13 +106,21 @@ func PerformHandshakeAndLogin(c *Conn, req LoginRequest) (*LoginResult, error) {
 				threshold := r.VarInt()
 				c.SetCompression(int(threshold))
 			case cbLoginPluginRequest:
-				// TODO(modproto): mod 通道握手在 modproto 包实现，
-				// 基线流程统一以空 payload 拒绝（vanilla 语义）。
 				msgID := r.VarInt()
-				resp := wire.NewWriterCap(8)
+				channel := r.String(32767)
+				data := r.Rest()
+				var respData []byte
+				understood := false
+				if req.LoginPluginHandler != nil {
+					respData, understood = req.LoginPluginHandler(msgID, channel, data)
+				}
+				resp := wire.NewWriterCap(len(respData) + 16)
 				resp.VarInt(0x02) // login plugin response
 				resp.VarInt(msgID)
-				resp.Bool(false) // unsuccessful / 不理解
+				resp.Bool(understood)
+				if understood {
+					resp.Write(respData)
+				}
 				if err := c.Send(resp.Bytes()); err != nil {
 					return nil, err
 				}
