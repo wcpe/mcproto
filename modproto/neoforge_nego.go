@@ -61,11 +61,18 @@ func (n *NeoForgeNegotiator) HandlePayload(channel string, data []byte) []NeoFor
 		// 空表应答=客户端无缓存，服务器全量同步（map count 0）
 		mk("neoforge:known_registry_data_maps_reply", []byte{0})
 	case "neoforge:feature_flags":
-		mk("neoforge:feature_flags_ack", []byte{0})
-	case "neoforge:extensible_enum":
-		mk("neoforge:extensible_enum_ack", []byte{0})
-	case "neoforge:network", "neoforge:frozen_registry_sync":
-		// 协商结果/冻结注册表同步：消费不答
+		// ack 为 unit codec——零字节负载（官方源码 StreamCodec.unit 权威）
+		mk("neoforge:feature_flags_ack", []byte{})
+	case "neoforge:extensible_enum_data":
+		mk("neoforge:extensible_enum_ack", []byte{})
+	case "neoforge:frozen_registry_sync_completed":
+		// 注册表同步端到端回声：服务器发 completed 收尾，
+		// 客户端回同名空负载完成 SyncRegistries 任务（unit codec 零字节）
+		mk("neoforge:frozen_registry_sync_completed", []byte{})
+	case "neoforge:network", "neoforge:frozen_registry_sync_start",
+		"neoforge:frozen_registry", "neoforge:config_file",
+		"neoforge:registry_data_map_sync", "neoforge:modded_network_setup_failed":
+		// 协商结果/同步数据/配置文件：消费不答
 	case "minecraft:register", "minecraft:unregister", "minecraft:brand":
 		// 服务器宣告：消费
 	default:

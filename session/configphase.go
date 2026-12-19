@@ -132,7 +132,9 @@ func TraverseConfiguration(c *Conn, reg *schema.Registry, protocol int32, hooks 
 				}
 			case "disconnect":
 				reason := r.String(262144)
-				return fmt.Errorf("configuration 阶段被断开: %s", reason)
+				// 1.20.3+ 部分版本 reason 为 NBT text component 非 JSON 串，
+				// 错判形态时原始帧 hex 是诊断唯一依据——随错误带出
+				return fmt.Errorf("configuration 阶段被断开: %s (rawhex=%x)", reason, frame)
 			default:
 				// registry_data/feature_flags/tags/update_tags 等纯下发包：消费即可
 				continue
