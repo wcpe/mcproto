@@ -15,6 +15,9 @@ import (
 // 热路径不重复解析字符串（禁绕路规则的落地）。
 type Registry struct {
 	types map[string]Type
+	// dirTypes[state][dir][name] 方向作用域类型——同名包双向并存的关键
+	// （如 position 在 clientbound 是传送同步、serverbound 是移动上报，布局完全不同）。
+	dirTypes map[string]map[string]map[string]Type
 	// packets[state][direction] = 包 id → minecraft-data 语义包名。
 	// 装载期从各状态方向的 packet mapper 提取——版本无关会话层的地基。
 	packets map[string]map[string]map[int32]string
@@ -55,7 +58,7 @@ func LoadFile(data []byte) (*Registry, error) {
 	if err := json.Unmarshal(data, &f); err != nil {
 		return nil, fmt.Errorf("protocol.json 解析失败: %w", err)
 	}
-	reg := &Registry{types: map[string]Type{}}
+	reg := &Registry{types: map[string]Type{}, dirTypes: map[string]map[string]map[string]Type{}}
 	register := func(name string, raw json.RawMessage) error {
 		if _, dup := reg.types[name]; dup {
 			return fmt.Errorf("类型重复注册: %s", name)
@@ -101,6 +104,13 @@ func LoadFile(data []byte) (*Registry, error) {
 					return nil, fmt.Errorf("状态类型 %s 解析失败: %w", name, err)
 				}
 				reg.types[name] = t
+				if reg.dirTypes[se.name] == nil {
+					reg.dirTypes[se.name] = map[string]map[string]Type{}
+				}
+				if reg.dirTypes[se.name][de.name] == nil {
+					reg.dirTypes[se.name][de.name] = map[string]Type{}
+				}
+				reg.dirTypes[se.name][de.name][name] = t
 				// packet 类型：提取 mapper 建立 id 表
 				if name == "packet" {
 					if ids := extractPacketIDs(t); ids != nil {
@@ -145,6 +155,14 @@ func extractPacketIDs(t Type) map[int32]string {
 		return out
 	}
 	return nil
+}
+
+// LookupDir 方向作用域查类型：优先方向内注册，回退全局 types。
+func (r *Registry) LookupDir(state, dir, name string) (Type, bool) {
+	if t, ok := r.dirTypes[state][dir][name]; ok {
+		return t, true
+	}
+	return r.Lookup(name)
 }
 
 // Lookup 按名查类型。

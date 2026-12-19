@@ -29,14 +29,89 @@ func (v *VersionedConn) SendPlay(name string, values map[string]any) error {
 	if !ok {
 		return fmt.Errorf("play.toServer 包 %s 在协议 %d 不存在", name, v.Protocol)
 	}
+	// 移动系静态快速路径：20hz×N bot 的最大热路径。
+	// 布局经 schema 校验匹配才启用，不符即回退解释器——正确性永远优先。
+	if encoded, ok := v.tryFastMovement(id, name, values); ok {
+		return v.Send(encoded)
+	}
 	return v.sendByID("play", "toServer", id, name, values)
+}
+
+// tryFastMovement 移动三包（position/position_look/look）静态编码。
+func (v *VersionedConn) tryFastMovement(id int32, name string, values map[string]any) ([]byte, bool) {
+	if name != "position" && name != "position_look" && name != "look" {
+		return nil, false
+	}
+	if !v.movementLayoutVerified(name) {
+		return nil, false
+	}
+	w := wire.NewWriterCap(48)
+	w.VarInt(id)
+	f64 := func(key string) (float64, bool) {
+		val, ok := values[key].(float64)
+		return val, ok
+	}
+	x, ok1 := f64("x")
+	y, ok2 := f64("y")
+	z, ok3 := f64("z")
+	if name != "look" {
+		if !ok1 || !ok2 || !ok3 {
+			return nil, false
+		}
+		w.Float64(x)
+		w.Float64(y)
+		w.Float64(z)
+	}
+	if name != "position" {
+		yaw, ok4 := values["yaw"].(float32)
+		pitch, ok5 := values["pitch"].(float32)
+		if !ok4 || !ok5 {
+			return nil, false
+		}
+		w.Float32(yaw)
+		w.Float32(pitch)
+	}
+	ground, ok6 := values["onGround"].(bool)
+	if !ok6 {
+		return nil, false
+	}
+	w.Bool(ground)
+	return w.Bytes(), true
+}
+
+// movementLayoutVerified 校验该版本移动包字段布局与静态假设一致。
+func (v *VersionedConn) movementLayoutVerified(name string) bool {
+	ty, ok := v.Reg.LookupDir("play", "toServer", "packet_"+name)
+	if !ok {
+		return false
+	}
+	cont, ok := ty.(*schema.Container)
+	if !ok {
+		return false
+	}
+	want := []string{"x", "y", "z", "yaw", "pitch", "onGround"}
+	switch name {
+	case "position":
+		want = []string{"x", "y", "z", "onGround"}
+	case "look":
+		want = []string{"yaw", "pitch", "onGround"}
+	}
+	if len(cont.Fields) != len(want) {
+		return false
+	}
+	for i, f := range cont.Fields {
+		if f.Name != want[i] {
+			return false
+		}
+	}
+	return true
 }
 
 func (v *VersionedConn) sendByID(state, dir string, id int32, name string, values map[string]any) error {
 	body := wire.NewWriterCap(64)
 	body.VarInt(id)
 	tyName := "packet_" + name
-	ty, ok := v.Reg.Lookup(tyName)
+	ty, ok := v.Reg.LookupDir(state, dir, tyName)
 	if !ok {
 		// 无类型定义的包：仅发 id（keepalive 等简单包的值手工编码由调用方负责的场景）
 		if values == nil {
