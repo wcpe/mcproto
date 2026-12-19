@@ -93,13 +93,29 @@ func (c *Conn) Send(payload []byte) (err error) {
 
 func (c *Conn) writeLoop() {
 	defer close(c.writeDone)
+	// 写合并：阻塞拿到首包后非阻塞 drain 队列，多帧拼进一次 write syscall。
+	// 压测场景 20hz×N bot 的最大成本是 syscall+futex 调度而非编码——
+	// netty FlushConsolidation 同构手法。上限 256 帧/64KB 防饿死后来者。
+	scratch := make([]byte, 0, 64*1024)
 	for {
 		select {
 		case payload := <-c.queue:
+			scratch = scratch[:0]
 			c.encMu.Lock()
-			frame := c.enc.Encode(payload)
+			scratch = append(scratch, c.enc.Encode(payload)...)
+			drained := 1
+		drain:
+			for drained < 256 && len(scratch) < 60*1024 {
+				select {
+				case p2 := <-c.queue:
+					scratch = append(scratch, c.enc.Encode(p2)...)
+					drained++
+				default:
+					break drain
+				}
+			}
 			c.encMu.Unlock()
-			if _, err := c.nc.Write(frame); err != nil {
+			if _, err := c.nc.Write(scratch); err != nil {
 				c.writeErr.Store(err)
 				return
 			}
