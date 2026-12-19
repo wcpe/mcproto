@@ -106,11 +106,12 @@ func TestForgeHandshakeStateMachine(t *testing.T) {
 		t.Errorf("config ack 异常: %v ok=%v", resp3, ok)
 	}
 
-	// S2CModData（鉴别符 5）→ 消费无应答
+	// S2CModData（鉴别符 5）→ 消费但不回包：respond=false 且 nil 体，
+	// 胶水层依此不发出任何字节（空包裹会触发服务端 empty payload 错误）
 	w4 := ForgeWrapper{Channel: ForgeHandshakeChannel, Body: []byte{5, 0}}
 	resp4, ok := hs.HandleLoginWrapper(w4)
-	if !ok || resp4 != nil {
-		t.Errorf("moddata 应消费无应答: %v ok=%v", resp4, ok)
+	if ok || resp4 != nil {
+		t.Errorf("moddata 应不回包: %v ok=%v", resp4, ok)
 	}
 
 	// 非握手通道不应答

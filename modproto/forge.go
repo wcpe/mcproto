@@ -185,8 +185,9 @@ func (s *ForgeHandshakeState) HandleLoginWrapper(w ForgeWrapper) (responseBody [
 		out.VarInt(forgeMsgC2SAcknowledge)
 		return out.Bytes(), true
 	case forgeMsgS2CModData:
-		// 官方 noResponse——消费不回包
-		return nil, true
+		// 官方 noResponse——消费不回包（respond=false，
+		// 否则胶水层会把 nil 体编成空包裹发出，服务器报 empty payload）
+		return nil, false
 	}
 	return nil, false
 }
