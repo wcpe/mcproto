@@ -135,11 +135,11 @@ func (*ErrorOr) typeNode() {}
 
 // File 一份 protocol.json 的反序列化形态。
 type File struct {
-	Types       map[string]json.RawMessage            `json:"types"`
-	Handshaking *StateTypes                           `json:"handshaking"`
-	Status      *StateTypes                           `json:"status"`
-	Login       *StateTypes                           `json:"login"`
-	Play        *StateTypes                           `json:"play"`
+	Types       map[string]json.RawMessage `json:"types"`
+	Handshaking *StateTypes                `json:"handshaking"`
+	Status      *StateTypes                `json:"status"`
+	Login       *StateTypes                `json:"login"`
+	Play        *StateTypes                `json:"play"`
 }
 
 // StateTypes 单状态的包定义。
