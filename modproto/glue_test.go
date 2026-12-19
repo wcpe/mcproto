@@ -12,8 +12,8 @@ func TestLoginHandlerForgeFlow(t *testing.T) {
 	h := LoginHandler(profile)
 
 	// 伪 server 首条握手请求
-	serverList := EncodeForgeModListReply([]string{"minecraft"}, map[string]string{"fml:handshake": "FML3"}, nil)
-	wrapped := EncodeForgeWrapper(ForgeHandshakeChannel, 1, serverList)
+	serverList := append([]byte{1}, encodeFakeS2CModList([]string{"minecraft"}, map[string]string{"fml:handshake": "FML3"}, nil)...)
+	wrapped := EncodeForgeWrapper(ForgeHandshakeChannel, serverList)
 	resp, ok := h(1, ForgeLoginWrapper, wrapped)
 	if !ok {
 		t.Fatalf("forge 登录请求未应答")
@@ -23,10 +23,7 @@ func TestLoginHandlerForgeFlow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("应答解包失败: %v", err)
 	}
-	if w.Index != 1 {
-		t.Errorf("index 未回显: %d", w.Index)
-	}
-	ml, err := ParseForgeModList(w.Body)
+	ml, err := ParseForgeModListReply(w.Body[1:])
 	if err != nil {
 		t.Fatalf("应答体解析失败: %v", err)
 	}

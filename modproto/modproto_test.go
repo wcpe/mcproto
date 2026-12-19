@@ -27,16 +27,13 @@ func TestBrandRoundTrip(t *testing.T) {
 
 func TestForgeWrapperRoundTrip(t *testing.T) {
 	body := []byte{1, 2, 3, 4}
-	data := EncodeForgeWrapper(ForgeHandshakeChannel, 7, body)
+	data := EncodeForgeWrapper(ForgeHandshakeChannel, body)
 	w, err := ParseForgeWrapper(data)
 	if err != nil {
 		t.Fatalf("解包失败: %v", err)
 	}
 	if w.Channel != ForgeHandshakeChannel {
 		t.Errorf("通道 %q", w.Channel)
-	}
-	if w.Index != 7 {
-		t.Errorf("index %d", w.Index)
 	}
 	if len(w.Body) != 4 || w.Body[3] != 4 {
 		t.Errorf("body %v", w.Body)
@@ -45,16 +42,15 @@ func TestForgeWrapperRoundTrip(t *testing.T) {
 
 func TestForgeModListRoundTrip(t *testing.T) {
 	// 构造一份伪 server modlist（与 encode 对称的格式）
-	mods := []string{"minecraft", "forge", "allincore"}
+	mods := []string{"minecraft", "forge", "examplemod"}
 	channels := map[string]string{"fml:handshake": "FML3"}
 	regs := []string{"minecraft:block", "minecraft:item"}
-	reply := EncodeForgeModListReply(mods, channels, regs)
-	// reply 与 S2CModList 同构（mod 串列表+通道表+注册表列表），用 parse 验证
+	reply := encodeFakeS2CModList(mods, channels, regs)
 	ml, err := ParseForgeModList(reply)
 	if err != nil {
 		t.Fatalf("解析失败: %v", err)
 	}
-	if len(ml.Mods) != 3 || ml.Mods[2] != "allincore" {
+	if len(ml.Mods) != 3 || ml.Mods[2] != "examplemod" {
 		t.Errorf("mods %+v", ml.Mods)
 	}
 	if ml.Channels["fml:handshake"] != "FML3" {
@@ -72,15 +68,17 @@ func TestForgeHandshakeStateMachine(t *testing.T) {
 	}
 	hs := NewForgeHandshake(profile)
 
-	// 模拟 server 第一条 S2CModList（用 reply 同构构造伪 server 负载）
-	serverList := EncodeForgeModListReply([]string{"minecraft", "forge"}, map[string]string{"fml:handshake": "FML3"}, []string{"minecraft:block"})
-	w := ForgeWrapper{Channel: ForgeHandshakeChannel, Index: 1, Body: serverList}
+	// S2CModList（鉴别符 1 + 四段式）→ 应答鉴别符 2 的 reply
+	body := append([]byte{1}, encodeFakeS2CModList([]string{"minecraft", "forge"}, map[string]string{"fml:handshake": "FML3"}, []string{"minecraft:block"})...)
+	w := ForgeWrapper{Channel: ForgeHandshakeChannel, Body: body}
 	resp, ok := hs.HandleLoginWrapper(w)
 	if !ok {
-		t.Fatalf("首条未应答")
+		t.Fatalf("modlist 未应答")
 	}
-	// 应答应可解析且含 testmod
-	ml, err := ParseForgeModList(resp)
+	if len(resp) < 2 || resp[0] != 2 {
+		t.Fatalf("应答鉴别符应为 2: %v", resp)
+	}
+	ml, err := ParseForgeModListReply(resp[1:])
 	if err != nil {
 		t.Fatalf("应答解析失败: %v", err)
 	}
@@ -94,22 +92,36 @@ func TestForgeHandshakeStateMachine(t *testing.T) {
 		t.Errorf("应答 modlist 缺 testmod: %+v", ml.Mods)
 	}
 
-	// 第二条 registry → ack 空体
-	w2 := ForgeWrapper{Channel: ForgeHandshakeChannel, Index: 2, Body: []byte{9, 9}}
+	// S2CRegistry（鉴别符 3）→ ack（鉴别符 99 空体）
+	w2 := ForgeWrapper{Channel: ForgeHandshakeChannel, Body: []byte{3, 9, 9}}
 	resp2, ok := hs.HandleLoginWrapper(w2)
-	if !ok || len(resp2) != 0 {
-		t.Errorf("ack 应答异常 len=%d ok=%v", len(resp2), ok)
+	if !ok || len(resp2) != 1 || resp2[0] != 99 {
+		t.Errorf("registry ack 异常: %v ok=%v", resp2, ok)
+	}
+
+	// S2CConfigData（鉴别符 4）→ ack
+	w3 := ForgeWrapper{Channel: ForgeHandshakeChannel, Body: []byte{4, 1}}
+	resp3, ok := hs.HandleLoginWrapper(w3)
+	if !ok || len(resp3) != 1 || resp3[0] != 99 {
+		t.Errorf("config ack 异常: %v ok=%v", resp3, ok)
+	}
+
+	// S2CModData（鉴别符 5）→ 消费无应答
+	w4 := ForgeWrapper{Channel: ForgeHandshakeChannel, Body: []byte{5, 0}}
+	resp4, ok := hs.HandleLoginWrapper(w4)
+	if !ok || resp4 != nil {
+		t.Errorf("moddata 应消费无应答: %v ok=%v", resp4, ok)
 	}
 
 	// 非握手通道不应答
-	w3 := ForgeWrapper{Channel: "other:channel", Index: 3, Body: nil}
-	if _, ok := hs.HandleLoginWrapper(w3); ok {
+	w5 := ForgeWrapper{Channel: "other:channel", Body: nil}
+	if _, ok := hs.HandleLoginWrapper(w5); ok {
 		t.Errorf("非握手通道误应答")
 	}
 }
 
 func TestSimProfileValidate(t *testing.T) {
-	good := SimProfile{Mods: []ModDefinition{{ID: "allincore_1", Version: "1"}}}
+	good := SimProfile{Mods: []ModDefinition{{ID: "examplemod_1", Version: "1"}}}
 	if err := good.Validate(); err != nil {
 		t.Errorf("合法画像误报: %v", err)
 	}
@@ -131,4 +143,41 @@ func TestChannelsForLoader(t *testing.T) {
 	if !hasHandshake {
 		t.Errorf("forge 通道集缺握手通道: %v", ch)
 	}
+}
+
+// encodeFakeS2CModList 测试用四段式 S2C 列表编码（与 C2S reply 格式不对称）。
+func encodeFakeS2CModList(mods []string, channels map[string]string, regs []string) []byte {
+	out := []byte{}
+	putVarint := func(v int) {
+		for {
+			b := byte(v & 0x7f)
+			v >>= 7
+			if v != 0 {
+				b |= 0x80
+			}
+			out = append(out, b)
+			if v == 0 {
+				break
+			}
+		}
+	}
+	putStr := func(x string) {
+		putVarint(len(x))
+		out = append(out, x...)
+	}
+	putVarint(len(mods))
+	for _, m := range mods {
+		putStr(m)
+	}
+	putVarint(len(channels))
+	for ch, ver := range channels {
+		putStr(ch)
+		putStr(ver)
+	}
+	putVarint(len(regs))
+	for _, r := range regs {
+		putStr(r)
+	}
+	putVarint(0) // dataPackRegistries 空
+	return out
 }

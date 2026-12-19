@@ -12,7 +12,7 @@ import (
 // 握手序列（login 态，fml:loginwrapper 包裹通道内 fml:handshake 目标通道）：
 // server S2CModList → client C2SModListReply →
 // server S2CRegistry*N → client C2SAcknowledge*N → 握手完成进 play。
-// 包裹负载：ResourceLocation(目标通道) + varint index + 消息体。
+// 包裹负载：ResourceLocation(目标通道) + varint 载荷长度 + 消息体。
 
 const (
 	// ForgeLoginWrapper Forge 登录包裹通道。
@@ -26,41 +26,47 @@ const (
 )
 
 // ForgeWrapper 一条 fml:loginwrapper 包裹消息解包。
+// 格式（官方源码 LoginWrapper.wrapPacket 权威）：
+// writeResourceLocation(目标通道) + writeVarInt(载荷长度) + writeBytes(载荷)。
+// 登录序号相关性由外层 vanilla login_plugin 包 messageId 承担，不在包裹内。
 type ForgeWrapper struct {
 	Channel string // 目标通道（通常 fml:handshake）
-	Index   int32  // 登录相关序号（回显用）
 	Body    []byte // 消息体
 }
 
-// ParseForgeWrapper 解包裹：ResourceLocation + varint index + 剩余字节。
+// ParseForgeWrapper 解包裹。
 func ParseForgeWrapper(data []byte) (ForgeWrapper, error) {
 	r := wire.NewReader(data)
 	ch := r.String(256)
 	if r.Err() != nil {
 		return ForgeWrapper{}, fmt.Errorf("wrapper 通道读取失败: %w", r.Err())
 	}
-	idx := r.VarInt()
+	length := r.VarInt()
 	if r.Err() != nil {
-		return ForgeWrapper{}, fmt.Errorf("wrapper index 读取失败: %w", r.Err())
+		return ForgeWrapper{}, fmt.Errorf("wrapper 长度读取失败: %w", r.Err())
+	}
+	if int(length) != r.Remaining() {
+		return ForgeWrapper{}, fmt.Errorf("wrapper 长度 %d 与实际 %d 不符", length, r.Remaining())
 	}
 	body := r.Rest()
-	return ForgeWrapper{Channel: ch, Index: idx, Body: body}, nil
+	return ForgeWrapper{Channel: ch, Body: body}, nil
 }
 
 // EncodeForgeWrapper 打包裹。
-func EncodeForgeWrapper(channel string, index int32, body []byte) []byte {
+func EncodeForgeWrapper(channel string, body []byte) []byte {
 	w := wire.NewWriterCap(len(channel) + len(body) + 16)
 	w.String(channel)
-	w.VarInt(index)
+	w.VarInt(int32(len(body)))
 	w.Write(body)
 	return w.Bytes()
 }
 
 // ForgeModList S2CModList 解包结果。
 type ForgeModList struct {
-	Mods       []string
-	Channels   map[string]string // 通道 -> 版本
-	Registries []string
+	Mods               []string
+	Channels           map[string]string // 通道 -> 版本
+	Registries         []string
+	DataPackRegistries []string
 }
 
 // ParseForgeModList 解 S2CModList 消息体。
@@ -81,6 +87,11 @@ func ParseForgeModList(body []byte) (ForgeModList, error) {
 	for i := int32(0); i < count; i++ {
 		out.Registries = append(out.Registries, r.String(256))
 	}
+	// 第四段：数据包注册表（resloc 列表，官方源码 1.20.1 权威格式）
+	count = r.VarInt()
+	for i := int32(0); i < count; i++ {
+		out.DataPackRegistries = append(out.DataPackRegistries, r.String(256))
+	}
 	if r.Err() != nil {
 		return out, fmt.Errorf("modlist 解析失败: %w", r.Err())
 	}
@@ -100,9 +111,11 @@ func EncodeForgeModListReply(mods []string, channels map[string]string, registri
 		w.String(ch)
 		w.String(ver)
 	}
+	// 官方格式：registries 为 resloc->hash 键值对（hash 可空串）
 	w.VarInt(int32(len(registries)))
 	for _, reg := range registries {
 		w.String(reg)
+		w.String("")
 	}
 	return w.Bytes()
 }
@@ -112,13 +125,22 @@ func EncodeForgeAcknowledge() []byte {
 	return []byte{}
 }
 
+// FML 握手消息鉴别符（SimpleChannel 包 id，官方 NetworkInitialization 权威）。
+const (
+	forgeMsgS2CModList      = 1
+	forgeMsgC2SModListReply = 2
+	forgeMsgS2CRegistry     = 3
+	forgeMsgS2CConfigData   = 4
+	forgeMsgS2CModData      = 5
+	forgeMsgC2SAcknowledge  = 99
+)
+
 // ForgeHandshakeState FML 握手状态机（client 侧）。
-// 按序应答：收到 modlist 回 reply，收到 registry/config 回 ack。
+// 每条消息体首 varint 为鉴别符；应答规则：
+// S2CModList(1)→C2SModListReply(2)；S2CRegistry(3)/S2CConfigData(4)→C2SAcknowledge(99)；
+// S2CModData(5) 无应答；其余服务器单向信息不回。
 type ForgeHandshakeState struct {
-	profile  SimProfile
-	modlist  ForgeModList
-	gotList  bool
-	ackCount int
+	profile SimProfile
 }
 
 // NewForgeHandshake 建状态机。
@@ -127,35 +149,46 @@ func NewForgeHandshake(profile SimProfile) *ForgeHandshakeState {
 }
 
 // HandleLoginWrapper 处理一条登录包裹，返回应答消息体与是否需要回包。
-// 调用方负责用相同 index 打包裹走 login_plugin_response。
+// 调用方负责用相同 messageId 走 login_plugin_response 回包。
 func (s *ForgeHandshakeState) HandleLoginWrapper(w ForgeWrapper) (responseBody []byte, respond bool) {
 	if w.Channel != ForgeHandshakeChannel {
 		return nil, false
 	}
-	if !s.gotList {
-		// 第一条视为 S2CModList
-		ml, err := ParseForgeModList(w.Body)
-		if err == nil {
-			s.modlist = ml
-		}
-		s.gotList = true
+	if len(w.Body) < 1 {
+		return nil, false
+	}
+	r := wire.NewReader(w.Body)
+	discrim := int(r.VarInt())
+	switch discrim {
+	case forgeMsgS2CModList:
 		mods := make([]string, 0, len(s.profile.Mods))
 		for _, m := range s.profile.Mods {
 			mods = append(mods, m.ID)
 		}
-		// 通道表回显服务端版本（宣称全兼容）
+		// 通道表回显服务端版本（宣称全兼容）+ 补上自有核心通道
 		channels := map[string]string{}
-		for ch, ver := range ml.Channels {
-			channels[ch] = ver
+		if ml, err := ParseForgeModList(w.Body[r.Offset():]); err == nil {
+			for ch, ver := range ml.Channels {
+				channels[ch] = ver
+			}
 		}
 		channels[ForgeHandshakeChannel] = "FML3"
 		channels[ForgePlayChannel] = "FML3"
-		regs := ml.Registries
-		return EncodeForgeModListReply(mods, channels, regs), true
+		// 应答：鉴别符 2 + modlist reply（mods/通道表/注册表hash表）
+		out := wire.NewWriterCap(len(w.Body) + 32)
+		out.VarInt(forgeMsgC2SModListReply)
+		out.Write(EncodeForgeModListReply(mods, channels, nil))
+		return out.Bytes(), true
+	case forgeMsgS2CRegistry, forgeMsgS2CConfigData:
+		// ack：鉴别符 99 空体
+		out := wire.NewWriterCap(2)
+		out.VarInt(forgeMsgC2SAcknowledge)
+		return out.Bytes(), true
+	case forgeMsgS2CModData:
+		// 官方 noResponse——消费不回包
+		return nil, true
 	}
-	// 后续一律 ack（registry/config 数据直接吞——压测不需要真注册表内容）
-	s.ackCount++
-	return EncodeForgeAcknowledge(), true
+	return nil, false
 }
 
 // ForgeChannels 画像应宣告的 minecraft:register 通道集。
@@ -163,4 +196,40 @@ func ForgeChannels(profile SimProfile) []string {
 	out := []string{ForgeNetVersion, ForgeHandshakeChannel, ForgePlayChannel}
 	out = append(out, profile.Channels...)
 	return out
+}
+
+// ParseForgeModListReply 解 C2SModListReply（客户端应答，三段式：
+// mods/通道表/注册表hash表——与 S2C 四段式不对称）。
+func ParseForgeModListReply(body []byte) (ForgeModList, error) {
+	r := wire.NewReader(body)
+	out := ForgeModList{Channels: map[string]string{}}
+	count := r.VarInt()
+	for i := int32(0); i < count; i++ {
+		out.Mods = append(out.Mods, r.String(256))
+	}
+	count = r.VarInt()
+	for i := int32(0); i < count; i++ {
+		ch := r.String(256)
+		ver := r.String(64)
+		out.Channels[ch] = ver
+	}
+	count = r.VarInt()
+	for i := int32(0); i < count; i++ {
+		reg := r.String(256)
+		r.String(256) // hash 值（压测不关心）
+		out.Registries = append(out.Registries, reg)
+	}
+	if r.Err() != nil {
+		return out, fmt.Errorf("modlist reply 解析失败: %w", r.Err())
+	}
+	return out, nil
+}
+
+// HandleForgePlayPayload play 态 fml:handshake 负载处理（最小实现）。
+// 登录态握手完成后 play 态通道上通常只有 mod 自定义流量；
+// 返回 (应答负载, 是否认识此包)。nil 应答=消费但不回包。
+func HandleForgePlayPayload(profile SimProfile, data []byte) ([]byte, bool) {
+	// TODO(forge-play): play 态 handshake 通道消息类型少且无强制应答，
+	// 压测哑实现全部消费不回包。
+	return nil, true
 }

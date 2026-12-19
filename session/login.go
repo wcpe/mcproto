@@ -25,6 +25,9 @@ type LoginRequest struct {
 	// nil 则统一以不理解拒绝（vanilla 语义）。
 	// 返回 understood=false 或 error 均按拒绝应答。
 	LoginPluginHandler func(messageID int32, channel string, data []byte) (responseData []byte, understood bool)
+	// AddressSuffix 握手地址后缀（如 "\x00FML3\x00" mod 客户端身份标记）。
+	// 空串为纯 vanilla 身份。
+	AddressSuffix string
 	// TODO(在线模式): 正版验证时由 OnlineModeAuthenticator 提供
 	// Mojang session token / serverId hash 应答材料。
 }
@@ -65,7 +68,7 @@ func PerformHandshakeAndLogin(c *Conn, req LoginRequest) (*LoginResult, error) {
 	hw := wire.NewWriterCap(64)
 	hw.VarInt(0x00) // packet id
 	hw.VarInt(req.ProtocolVersion)
-	hw.String(req.Address)
+	hw.String(req.Address + req.AddressSuffix)
 	hw.Uint16(req.Port)
 	hw.VarInt(2) // next state: login
 	if err := c.Send(hw.Bytes()); err != nil {
