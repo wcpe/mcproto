@@ -58,8 +58,10 @@ func zlibCompress(data []byte) []byte {
 // FrameDecoder 逐帧解码入站字节流。内部维护半包缓冲，
 // 调用方喂入任意分片的 TCP 字节，取走完整载荷（包 ID + 数据）。
 type FrameDecoder struct {
-	Threshold int
-	pending   []byte
+	Threshold  int
+	pending    []byte
+	frames     [][]byte
+	consumeOff int
 }
 
 func NewFrameDecoder(threshold int) *FrameDecoder {
@@ -68,41 +70,56 @@ func NewFrameDecoder(threshold int) *FrameDecoder {
 
 // Feed 喂入收到的字节，返回本次能完整解出的全部载荷。
 // 半包留存内部缓冲，下次 Feed 续传。
+// 零拷贝契约（热路径关键）：未压缩帧的载荷是内部缓冲的子切片，
+// 仅在下次 Feed 前有效——消费方立即处理不得留存；需要留存必须自行拷贝。
+// 压缩帧的解压载荷另分配，无此限制。
 func (d *FrameDecoder) Feed(data []byte) ([][]byte, error) {
+	// 压缩在本轮开头：上轮产出帧的消费窗口（至上轮 Feed 返回后）已结束，
+	// 此时覆写才安全——这是零拷贝契约的实现关键
+	if d.consumeOff > 0 {
+		rest := len(d.pending) - d.consumeOff
+		if rest > 0 {
+			copy(d.pending, d.pending[d.consumeOff:])
+		}
+		d.pending = d.pending[:rest]
+		d.consumeOff = 0
+	}
 	d.pending = append(d.pending, data...)
-	var frames [][]byte
+	// 输出切片复用：高包率下每 Feed 一次分配是实测热点
+	d.frames = d.frames[:0]
+	off := 0
 	for {
 		// 试读总长度前缀
-		bodyLen, nlen, err := ReadVarInt(d.pending)
+		bodyLen, nlen, err := ReadVarInt(d.pending[off:])
 		if err == ErrBufferUnderflow {
 			break // 半包：等更多字节
 		}
 		if err != nil {
-			return frames, err
+			return d.frames, err
 		}
 		if bodyLen < 0 {
-			return frames, ErrNegativeLength
+			return d.frames, ErrNegativeLength
 		}
-		if len(d.pending)-nlen < int(bodyLen) {
+		if len(d.pending)-off-nlen < int(bodyLen) {
 			break // 包体不全
 		}
-		body := d.pending[nlen : nlen+int(bodyLen)]
+		body := d.pending[off+nlen : off+nlen+int(bodyLen)]
 		payload, err := d.decodeBody(body)
 		if err != nil {
-			return frames, err
+			return d.frames, err
 		}
-		frames = append(frames, payload)
-		d.pending = d.pending[nlen+int(bodyLen):]
+		d.frames = append(d.frames, payload)
+		off += nlen + int(bodyLen)
 	}
-	return frames, nil
+	// 已消费前缀仅记录偏移，物理搬移延至下轮开头（消费窗口保护）
+	d.consumeOff = off
+	return d.frames, nil
 }
 
 func (d *FrameDecoder) decodeBody(body []byte) ([]byte, error) {
 	if d.Threshold < 0 {
-		// 无压缩态：包体即载荷；拷贝防共享底层数组被覆写
-		out := make([]byte, len(body))
-		copy(out, body)
-		return out, nil
+		// 无压缩态零拷贝：直接子切片（有效性契约见 Feed 注释）
+		return body, nil
 	}
 	r := NewReader(body)
 	dataLen := r.VarInt()
@@ -114,9 +131,8 @@ func (d *FrameDecoder) decodeBody(body []byte) ([]byte, error) {
 		return nil, r.Err()
 	}
 	if dataLen == 0 {
-		out := make([]byte, len(rest))
-		copy(out, rest)
-		return out, nil
+		// 压缩态但未压缩的小包：同为零拷贝子切片
+		return rest, nil
 	}
 	zr, err := zlib.NewReader(bytes.NewReader(rest))
 	if err != nil {

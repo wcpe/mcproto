@@ -77,17 +77,31 @@ func TestFragmentedFrameReassembly(t *testing.T) {
 	p2 := payload(0x40, 70)
 	stream := append(enc.Encode(p1), enc.Encode(p2)...)
 
-	var got [][]byte
 	// 逐字节喂入模拟极端分片
+	// 零拷贝契约：帧内容必须当轮消费断言，跨 Feed 留存行为本身即违约
+	var expect [][]byte
+	if len(p1) > 0 {
+		expect = append(expect, p1)
+	}
+	expect = append(expect, p2)
+	matched := 0
 	for i := 0; i < len(stream); i++ {
 		frames, err := dec.Feed(stream[i : i+1])
 		if err != nil {
 			t.Fatalf("第 %d 字节喂入出错: %v", i, err)
 		}
-		got = append(got, frames...)
+		for _, f := range frames {
+			if matched >= len(expect) {
+				t.Fatalf("多出帧")
+			}
+			if !bytes.Equal(f, expect[matched]) {
+				t.Fatalf("第 %d 帧内容不符", matched)
+			}
+			matched++
+		}
 	}
-	if len(got) != 2 || !bytes.Equal(got[0], p1) || !bytes.Equal(got[1], p2) {
-		t.Fatalf("分片重组失败: got %d 帧", len(got))
+	if matched != 2 {
+		t.Fatalf("分片重组失败: 仅拼出 %d 帧", matched)
 	}
 }
 
