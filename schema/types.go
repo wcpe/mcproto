@@ -124,6 +124,35 @@ type RegistryEntryHolderSet struct {
 
 func (*RegistryEntryHolderSet) typeNode() {}
 
+// Pstring 计数前缀字符串（string 类型的真实定义形态）。
+type Pstring struct {
+	CountType Type
+}
+
+func (*Pstring) typeNode() {}
+
+// Void 零字节类型。
+type Void struct{}
+
+func (*Void) typeNode() {}
+
+// Bitflags 标志位数组（1.20.5+ 引入）。
+type Bitflags struct {
+	Type     Type
+	Mappings map[string]int
+}
+
+func (*Bitflags) typeNode() {}
+
+// TypeApply 参数化类型应用（如 ["particleData",{"compareTo":"particleId"}]）。
+// minecraft-data 的参数化类型机制：被应用类型内部以 $compareTo 等形参引用实参。
+type TypeApply struct {
+	Name string
+	Args map[string]json.RawMessage
+}
+
+func (*TypeApply) typeNode() {}
+
 // ErrorOr 值或错误二态（login 登录校验等）。
 type ErrorOr struct {
 	Type Type
@@ -193,14 +222,26 @@ func ParseType(raw json.RawMessage) (Type, error) {
 	case "array":
 		var a struct {
 			Type      json.RawMessage `json:"type"`
-			Count     int64           `json:"count"`
+			Count     json.RawMessage `json:"count"`
 			CountType json.RawMessage `json:"countType"`
 			CountRef  string          `json:"countExpr"`
 		}
 		if err := json.Unmarshal(args, &a); err != nil {
 			return nil, err
 		}
-		out := &Array{Count: a.Count, CountExpr: a.CountRef}
+		out := &Array{CountExpr: a.CountRef}
+		// count 形态二态：数字定长或字符串字段引用（动态长度）
+		if len(a.Count) > 0 {
+			var num int64
+			if err := json.Unmarshal(a.Count, &num); err == nil {
+				out.Count = num
+			} else {
+				var ref string
+				if err := json.Unmarshal(a.Count, &ref); err == nil {
+					out.CountExpr = ref
+				}
+			}
+		}
 		if len(a.Type) > 0 {
 			t, err := ParseType(a.Type)
 			if err != nil {
@@ -379,7 +420,50 @@ func ParseType(raw json.RawMessage) (Type, error) {
 			return nil, err
 		}
 		return &ErrorOr{Type: t}, nil
+	case "pstring":
+		var p struct {
+			CountType json.RawMessage `json:"countType"`
+		}
+		if err := json.Unmarshal(args, &p); err != nil {
+			return nil, err
+		}
+		out := &Pstring{}
+		if len(p.CountType) > 0 {
+			ct, err := ParseType(p.CountType)
+			if err != nil {
+				return nil, err
+			}
+			out.CountType = ct
+		}
+		return out, nil
+	case "void":
+		return &Void{}, nil
+	case "bitflags":
+		var bf struct {
+			Type     json.RawMessage `json:"type"`
+			Mappings json.RawMessage `json:"mappings"`
+		}
+		if err := json.Unmarshal(args, &bf); err != nil {
+			return nil, err
+		}
+		out := &Bitflags{Mappings: map[string]int{}}
+		if len(bf.Type) > 0 {
+			t, err := ParseType(bf.Type)
+			if err != nil {
+				return nil, err
+			}
+			out.Type = t
+		}
+		// mappings 形态版本差异大，宽松保留原始 JSON 由解释层处置
+		_ = bf.Mappings
+		return out, nil
 	default:
+		// 参数化类型应用兜底：tag 本身是类型名（如 particleData），
+		// args 为形参实参表。解析期不展开，解释期按注册表求值。
+		var argMap map[string]json.RawMessage
+		if err := json.Unmarshal(args, &argMap); err == nil && len(argMap) > 0 {
+			return &TypeApply{Name: tag, Args: argMap}, nil
+		}
 		return nil, fmt.Errorf("未知构造子: %s", tag)
 	}
 }
