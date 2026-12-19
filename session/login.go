@@ -4,7 +4,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/wcpe/mcproto/wire"
+	"github.com/wcpe/mcproto/internal/wire"
 )
 
 // 登录流程（离线模式先行）。

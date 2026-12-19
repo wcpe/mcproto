@@ -7,7 +7,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/wcpe/mcproto/wire"
+	"github.com/wcpe/mcproto/internal/wire"
 )
 
 // 连接关闭语义（吸取 go-mc 竞态教训）：

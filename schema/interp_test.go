@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"testing"
 
-	"github.com/wcpe/mcproto/wire"
+	"github.com/wcpe/mcproto/internal/wire"
 )
 
 // 构造手工注册表辅助

@@ -6,8 +6,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/wcpe/mcproto/nbt"
-	"github.com/wcpe/mcproto/wire"
+	"github.com/wcpe/mcproto/internal/nbt"
+	"github.com/wcpe/mcproto/internal/wire"
 )
 
 // Registry 类型注册表：一份 protocol.json 全部命名类型的解析结果。

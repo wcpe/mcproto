@@ -7,7 +7,7 @@ import (
 	"errors"
 	"sort"
 
-	"github.com/wcpe/mcproto/wire"
+	"github.com/wcpe/mcproto/internal/wire"
 )
 
 const (

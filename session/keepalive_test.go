@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/wcpe/mcproto/wire"
+	"github.com/wcpe/mcproto/internal/wire"
 )
 
 func TestKeepaliveEchoesValue(t *testing.T) {
