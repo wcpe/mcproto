@@ -12,9 +12,9 @@ import (
 func debugConfig() bool { return os.Getenv("MCPROTO_DEBUG") != "" }
 func stderr() io.Writer { return os.Stderr }
 
-// configuration 阶段穿越（协议 765+/1.20.2+ 引入）。
+// configuration 阶段穿越（协议 764+/1.20.2+ 引入）。
 // 登录成功后服务器进入 configuration 态做注册表同步/特性协商/mod 通道协商，
-// 客户端必须正确应答 finish_configuration 才能进入 play——缺此层则 765+
+// 客户端必须正确应答 finish_configuration 才能进入 play——缺此层则 764+
 // 任何服务器（含 vanilla）都进不了游戏，NeoForge/Fabric 协商也挂在这一层。
 
 // ConfigHooks configuration 阶段行为挂点。
@@ -28,9 +28,9 @@ type ConfigHooks struct {
 
 // TraverseConfiguration 在 login success 之后运行 configuration 阶段循环，
 // 直到服务器发 finish_configuration、客户端应答确认、状态切入 play 后返回。
-// protocol<765 的直连登录无此阶段，调用方判断跳过。
+// protocol<764 的直连登录无此阶段（1.20.1 及以前登录后直进 play）。
 func TraverseConfiguration(c *Conn, reg *schema.Registry, protocol int32, hooks *ConfigHooks) error {
-	if protocol < 765 {
+	if protocol < 764 {
 		return nil
 	}
 	if hooks == nil {
