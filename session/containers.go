@@ -1,5 +1,7 @@
 package session
 
+import "fmt"
+
 // 容器与物品操作：窗口点击、快捷栏切换、方块放置、创造模式物品设置。
 // slot 编码形态由 schema 数据驱动（present bool + 条件 itemId/itemCount/nbtData）。
 
@@ -90,4 +92,39 @@ func (v *VersionedConn) SetCreativeSlot(slot int16, item map[string]any) error {
 // CloseWindow 关闭容器窗口。
 func (v *VersionedConn) CloseWindow(windowID uint8) error {
 	return v.SendPlay("close_window", map[string]any{"windowId": int64(windowID)})
+}
+
+// CraftRecipe 合成请求（recipe book 路径——自动化合成的 vanilla 标准方式）。
+// recipe 版本分歧显著：763 为 string 标识符，768+ 为 varint 配方索引——
+// 双键齐发由编码器按 schema 取舍，调用方须传版本对应类型（string 或 int64）。
+func (v *VersionedConn) CraftRecipe(windowID uint8, recipe any, makeAll bool) error {
+	values := map[string]any{
+		"windowId": int64(windowID),
+		"makeAll":  makeAll,
+	}
+	switch r := recipe.(type) {
+	case string:
+		values["recipe"] = r
+	case int64:
+		values["recipeId"] = r
+	case int32:
+		values["recipeId"] = int64(r)
+	default:
+		return fmt.Errorf("recipe 类型 %T 不支持——763 用 string 标识符、768+ 用 int64 索引", recipe)
+	}
+	return v.SendPlay("craft_recipe_request", values)
+}
+
+// SelectTrade 村民交易选择（ merchant 窗口开启后选定交易索引）。
+func (v *VersionedConn) SelectTrade(index int32) error {
+	return v.SendPlay("select_trade", map[string]any{"slot": int64(index)})
+}
+
+// EnchantItem 附魔台附魔选择（button 0-2 对应三档附魔选项）。
+// schema 历史命名 enchant_item 即 container button click。
+func (v *VersionedConn) EnchantItem(windowID uint8, button int8) error {
+	return v.SendPlay("enchant_item", map[string]any{
+		"windowId":    int64(windowID),
+		"enchantment": int64(button),
+	})
 }
