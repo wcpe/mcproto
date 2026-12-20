@@ -16,26 +16,79 @@ import (
 
 // EncodeNeoForgeRegisterQuery 编码 neoforge:register 负载。
 // entries: protocol ordinal -> 组件表。空表=单一 0x00（与实证字节一致）。
-func EncodeNeoForgeRegisterQuery(entries map[int32][]NeoForgeQueryComponent) []byte {
+// EncodeNeoForgeRegisterQuery neoforge:register 负载编码——字节形态经
+// 官方 universal jar 字节码反编译权威钉版（ModdedNetworkQueryPayload/
+// ModdedNetworkQueryComponent.write）：
+//   configuration 组件集合（varint 计数+逐组件）顺写其后 play 组件集合
+//   组件字段序：id(ResourceLocation varint-string)
+//     version Optional<String>（bool+utf）
+//     flow Optional<PacketFlow>（bool+readEnum varint 序 0=clientbound 1=serverbound）
+//     optional bool
+// 历史实现两处错位被真机矩阵抓获：容器误用 varint 键控 map、version 误按
+// 裸 string 写（首字节被读成 optional bool 后全链路错位）。
+func EncodeNeoForgeRegisterQuery(configuration, play []NeoForgeQueryComponent) []byte {
 	w := wire.NewWriterCap(64)
-	w.VarInt(int32(len(entries)))
-	for proto, comps := range entries {
-		w.VarInt(proto)
-		w.VarInt(int32(len(comps)))
-		for _, c := range comps {
-			w.String(c.ID)
+	writeComponent := func(c NeoForgeQueryComponent) {
+		w.String(c.ID)
+		// version Optional<String>：空版本写 bool false
+		if c.Version != "" {
+			w.Bool(true)
 			w.String(c.Version)
-			// flow optional：byte 有值标记+枚举 varint（0=clientbound 1=serverbound）
-			if c.Flow >= 0 {
-				w.Bool(true)
-				w.VarInt(c.Flow)
-			} else {
-				w.Bool(false)
-			}
-			w.Bool(c.Optional)
+		} else {
+			w.Bool(false)
 		}
+		// flow Optional<PacketFlow>：-1 语义为双向公开注册（absent）
+		if c.Flow >= 0 {
+			w.Bool(true)
+			w.VarInt(c.Flow)
+		} else {
+			w.Bool(false)
+		}
+		w.Bool(c.Optional)
+	}
+	w.VarInt(int32(len(configuration)))
+	for _, c := range configuration {
+		writeComponent(c)
+	}
+	w.VarInt(int32(len(play)))
+	for _, c := range play {
+		writeComponent(c)
 	}
 	return w.Bytes()
+}
+
+// DecodeNeoForgeRegisterQuery neoforge:register 负载解码——Encode 的镜像，
+// 用于解析服务端查询：协商语义要求客户端宣告的组件版本与服务端匹配，
+// 版本号镜像服务端查询是跨版本稳健路径（内建组件版本随 NeoForge 版本漂移，
+// 硬编码必腐）。
+func DecodeNeoForgeRegisterQuery(data []byte) (configuration, play []NeoForgeQueryComponent, err error) {
+	r := wire.NewReader(data)
+	readComponent := func() NeoForgeQueryComponent {
+		c := NeoForgeQueryComponent{}
+		c.ID = r.String(32767)
+		if r.Bool() {
+			c.Version = r.String(32767)
+		}
+		if r.Bool() {
+			c.Flow = r.VarInt()
+		} else {
+			c.Flow = -1
+		}
+		c.Optional = r.Bool()
+		return c
+	}
+	cfgN := r.VarInt()
+	for i := int32(0); i < cfgN; i++ {
+		configuration = append(configuration, readComponent())
+	}
+	playN := r.VarInt()
+	for i := int32(0); i < playN; i++ {
+		play = append(play, readComponent())
+	}
+	if r.Err() != nil {
+		return nil, nil, r.Err()
+	}
+	return configuration, play, nil
 }
 
 // NeoForgeQueryComponent 查询组件。
@@ -103,8 +156,26 @@ func BuildNeoForgeClientAnnouncement(profile SimProfile) []byte {
 		play = append(play, comp)
 		cfg = append(cfg, comp)
 	}
-	return EncodeNeoForgeRegisterQuery(map[int32][]NeoForgeQueryComponent{
-		1: play,
-		4: cfg,
-	})
+	return EncodeNeoForgeRegisterQuery(cfg, play)
+}
+
+// MirrorNeoForgeAnnouncement 以服务端查询为镜面构造客户端宣告：
+// 服务端内建组件原样回显（版本/flow/optional 随服务端——协商版本匹配
+// 硬性要求的稳健满足路径），画像自定义通道按双向公开追加进 play 集。
+func MirrorNeoForgeAnnouncement(serverCfg, serverPlay []NeoForgeQueryComponent, profile SimProfile) []byte {
+	cfg := append([]NeoForgeQueryComponent{}, serverCfg...)
+	play := append([]NeoForgeQueryComponent{}, serverPlay...)
+	for _, ch := range profile.Channels {
+		dup := false
+		for _, c := range play {
+			if c.ID == ch {
+				dup = true
+				break
+			}
+		}
+		if !dup {
+			play = append(play, NeoForgeQueryComponent{ID: ch, Version: "1", Flow: -1, Optional: true})
+		}
+	}
+	return EncodeNeoForgeRegisterQuery(cfg, play)
 }

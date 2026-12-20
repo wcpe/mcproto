@@ -55,8 +55,14 @@ func (n *NeoForgeNegotiator) HandlePayload(channel string, data []byte) []NeoFor
 	}
 	switch channel {
 	case "neoforge:register":
-		// 查询→客户端宣告
-		mk("neoforge:register", BuildNeoForgeClientAnnouncement(n.profile))
+		// 查询→客户端宣告：镜像服务端组件版本（协商版本匹配硬性要求——
+		// 硬编码版本号随 NeoForge 版本漂移必腐，实测 20.4.253 incompatible）。
+		cfgQ, playQ, err := DecodeNeoForgeRegisterQuery(data)
+		if err != nil {
+			mk("neoforge:register", BuildNeoForgeClientAnnouncement(n.profile))
+			break
+		}
+		mk("neoforge:register", MirrorNeoForgeAnnouncement(cfgQ, playQ, n.profile))
 	case "neoforge:known_registry_data_maps":
 		// 空表应答=客户端无缓存，服务器全量同步（map count 0）
 		mk("neoforge:known_registry_data_maps_reply", []byte{0})
