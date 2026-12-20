@@ -7,6 +7,7 @@ package genproto_test
 // 任何字段类型映射错误（如历史 i16 错编 varint）在此必现形。
 
 import (
+	"reflect"
 	"bytes"
 	"fmt"
 	"testing"
@@ -207,6 +208,20 @@ func sampleValue(native string, seed int) any {
 	return nil
 }
 
+// sampleTypedValue 递归样本生成（解释器值形态）：数组产出两元素 []any，
+// option 产出呈现值（nil 即缺席——样本固定呈现以覆盖编码路径）。
+func sampleTypedValue(ty schema.Type, seed int) any {
+	switch t := ty.(type) {
+	case schema.Native:
+		return sampleValue(string(t), seed)
+	case *schema.Array:
+		return []any{sampleTypedValue(t.Type, seed), sampleTypedValue(t.Type, seed+1)}
+	case *schema.Option:
+		return sampleTypedValue(t.Type, seed)
+	}
+	return nil
+}
+
 func TestByteExactGeneratedVsInterp(t *testing.T) {
 	totalChecked := 0
 	for _, proto := range data.Versions {
@@ -240,7 +255,7 @@ func TestByteExactGeneratedVsInterp(t *testing.T) {
 			vals := map[string]any{}
 			seed := 1
 			for _, f := range cont.Fields {
-				vals[f.Name] = sampleValue(string(f.Type.(schema.Native)), seed)
+				vals[f.Name] = sampleTypedValue(f.Type, seed)
 				seed++
 			}
 			// 解释器编码
@@ -296,10 +311,36 @@ func assertFieldsEqual(structPtr any, interpOut any, cont *schema.Container, t *
 	}
 	rv := reflectValueOf(structPtr)
 	for _, f := range cont.Fields {
-		got := normalizeValue(readField(rv, exportName(f.Name)))
+		got := normalizeDeep(readField(rv, exportName(f.Name)))
 		want := normalizeValue(m[f.Name])
-		if got != want {
+		if !reflect.DeepEqual(got, want) {
 			t.Errorf("%d %s 字段 %s 解码不一致: gen=%v(%T) interp=%v(%T)", proto, key, f.Name, got, got, want, want)
 		}
 	}
+}
+
+// normalizeDeep 生成结构体读数递归归一：指针解引用、切片逐元素——
+// 与解释器值形态对齐后 DeepEqual 可比。
+func normalizeDeep(v any) any {
+	rv := reflect.ValueOf(v)
+	if !rv.IsValid() {
+		return nil
+	}
+	if rv.Kind() == reflect.Ptr {
+		if rv.IsNil() {
+			return nil
+		}
+		return normalizeDeep(rv.Elem().Interface())
+	}
+	if rv.Kind() == reflect.Slice {
+		// 字节切片亦逐元素归一——解释器嵌套数组落地 []any 数字列，
+		// 两边统一为嵌套数字列才能 DeepEqual（hex 串形态只在顶层
+		// 直译字段比较有意义，嵌套内必为数组语义）。
+		out := make([]any, rv.Len())
+		for i := 0; i < rv.Len(); i++ {
+			out[i] = normalizeDeep(rv.Index(i).Interface())
+		}
+		return out
+	}
+	return normalizeValue(v)
 }

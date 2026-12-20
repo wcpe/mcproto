@@ -53,7 +53,7 @@ type S2CActionBar struct {
 type S2CAdvancements struct {
 	Reset bool
 	AdvancementMapping []any
-	Identifiers []any
+	Identifiers []string
 	ProgressMapping []any
 }
 
@@ -143,7 +143,27 @@ func DecodeS2CCamera(r *wire.Reader, v *S2CCamera) {
 // S2CChatSuggestions 由 chat_suggestions 生成
 type S2CChatSuggestions struct {
 	Action int32
-	Entries []any
+	Entries []string
+}
+
+// EncodeS2CChatSuggestions 静态编码（字节级与解释器对拍锁定）
+func EncodeS2CChatSuggestions(w *wire.Writer, v *S2CChatSuggestions) {
+	w.VarInt(int32(v.Action))
+	w.VarInt(int32(int32(len(v.Entries))))
+	for _, i1 := range v.Entries {
+		w.String(i1)
+	}
+}
+
+// DecodeS2CChatSuggestions 静态解码（零中间map分配）
+func DecodeS2CChatSuggestions(r *wire.Reader, v *S2CChatSuggestions) {
+	v.Action = r.VarInt()
+	cn2 := int32(0)
+	cn2 = r.VarInt()
+	v.Entries = make([]string, cn2)
+	for i0 := range v.Entries {
+		v.Entries[i0] = r.String(32767)
+	}
 }
 
 // S2CChunkBatchFinished 由 chunk_batch_finished 生成
@@ -255,8 +275,28 @@ type S2CDeathCombatEvent struct {
 
 // S2CDebugSample 由 debug_sample 生成
 type S2CDebugSample struct {
-	Sample []any
+	Sample []int64
 	Type int32
+}
+
+// EncodeS2CDebugSample 静态编码（字节级与解释器对拍锁定）
+func EncodeS2CDebugSample(w *wire.Writer, v *S2CDebugSample) {
+	w.VarInt(int32(int32(len(v.Sample))))
+	for _, i3 := range v.Sample {
+		w.Int64(int64(i3))
+	}
+	w.VarInt(int32(v.Type))
+}
+
+// DecodeS2CDebugSample 静态解码（零中间map分配）
+func DecodeS2CDebugSample(r *wire.Reader, v *S2CDebugSample) {
+	cn4 := int32(0)
+	cn4 = r.VarInt()
+	v.Sample = make([]int64, cn4)
+	for i0 := range v.Sample {
+		v.Sample[i0] = r.Int64()
+	}
+	v.Type = r.VarInt()
 }
 
 // S2CDeclareCommands 由 declare_commands 生成
@@ -306,7 +346,25 @@ func DecodeS2CEnterCombatEvent(r *wire.Reader, v *S2CEnterCombatEvent) {
 
 // S2CEntityDestroy 由 entity_destroy 生成
 type S2CEntityDestroy struct {
-	EntityIds []any
+	EntityIds []int32
+}
+
+// EncodeS2CEntityDestroy 静态编码（字节级与解释器对拍锁定）
+func EncodeS2CEntityDestroy(w *wire.Writer, v *S2CEntityDestroy) {
+	w.VarInt(int32(int32(len(v.EntityIds))))
+	for _, i5 := range v.EntityIds {
+		w.VarInt(int32(i5))
+	}
+}
+
+// DecodeS2CEntityDestroy 静态解码（零中间map分配）
+func DecodeS2CEntityDestroy(r *wire.Reader, v *S2CEntityDestroy) {
+	cn6 := int32(0)
+	cn6 = r.VarInt()
+	v.EntityIds = make([]int32, cn6)
+	for i0 := range v.EntityIds {
+		v.EntityIds[i0] = r.VarInt()
+	}
 }
 
 // S2CEntityEffect 由 entity_effect 生成
@@ -646,7 +704,7 @@ type S2CKickDisconnect struct {
 type S2CLogin struct {
 	EntityId int32
 	IsHardcore bool
-	WorldNames []any
+	WorldNames []string
 	MaxPlayers int32
 	ViewDistance int32
 	SimulationDistance int32
@@ -677,12 +735,12 @@ type S2CMapChunk struct {
 	Heightmaps any /* named:anonymousNbt */
 	ChunkData any
 	BlockEntities []any
-	SkyLightMask []any
-	BlockLightMask []any
-	EmptySkyLightMask []any
-	EmptyBlockLightMask []any
-	SkyLight []any
-	BlockLight []any
+	SkyLightMask []int64
+	BlockLightMask []int64
+	EmptySkyLightMask []int64
+	EmptyBlockLightMask []int64
+	SkyLight [][]byte
+	BlockLight [][]byte
 }
 
 // S2CMoveMinecart 由 move_minecart 生成
@@ -694,7 +752,7 @@ type S2CMoveMinecart struct {
 // S2CMultiBlockChange 由 multi_block_change 生成
 type S2CMultiBlockChange struct {
 	ChunkCoordinates any
-	Records []any
+	Records []int32
 }
 
 // S2CNbtQueryResponse 由 nbt_query_response 生成
@@ -793,7 +851,25 @@ type S2CPlayerInfo struct {
 
 // S2CPlayerRemove 由 player_remove 生成
 type S2CPlayerRemove struct {
-	Players []any
+	Players [][16]byte
+}
+
+// EncodeS2CPlayerRemove 静态编码（字节级与解释器对拍锁定）
+func EncodeS2CPlayerRemove(w *wire.Writer, v *S2CPlayerRemove) {
+	w.VarInt(int32(int32(len(v.Players))))
+	for _, i7 := range v.Players {
+		_, _ = w.Write(i7[:])
+	}
+}
+
+// DecodeS2CPlayerRemove 静态解码（零中间map分配）
+func DecodeS2CPlayerRemove(r *wire.Reader, v *S2CPlayerRemove) {
+	cn8 := int32(0)
+	cn8 = r.VarInt()
+	v.Players = make([][16]byte, cn8)
+	for i0 := range v.Players {
+		copy(v.Players[i0][:], r.Bytes(16))
+	}
 }
 
 // S2CPlayerRotation 由 player_rotation 生成
@@ -850,7 +926,25 @@ type S2CRecipeBookAdd struct {
 
 // S2CRecipeBookRemove 由 recipe_book_remove 生成
 type S2CRecipeBookRemove struct {
-	RecipeIds []any
+	RecipeIds []int32
+}
+
+// EncodeS2CRecipeBookRemove 静态编码（字节级与解释器对拍锁定）
+func EncodeS2CRecipeBookRemove(w *wire.Writer, v *S2CRecipeBookRemove) {
+	w.VarInt(int32(int32(len(v.RecipeIds))))
+	for _, i9 := range v.RecipeIds {
+		w.VarInt(int32(i9))
+	}
+}
+
+// DecodeS2CRecipeBookRemove 静态解码（零中间map分配）
+func DecodeS2CRecipeBookRemove(r *wire.Reader, v *S2CRecipeBookRemove) {
+	cn10 := int32(0)
+	cn10 = r.VarInt()
+	v.RecipeIds = make([]int32, cn10)
+	for i0 := range v.RecipeIds {
+		v.RecipeIds[i0] = r.VarInt()
+	}
 }
 
 // S2CRecipeBookSettings 由 recipe_book_settings 生成
@@ -942,7 +1036,26 @@ func DecodeS2CRemoveEntityEffect(r *wire.Reader, v *S2CRemoveEntityEffect) {
 // S2CResetScore 由 reset_score 生成
 type S2CResetScore struct {
 	EntityName string
-	ObjectiveName any /* option */
+	ObjectiveName *string
+}
+
+// EncodeS2CResetScore 静态编码（字节级与解释器对拍锁定）
+func EncodeS2CResetScore(w *wire.Writer, v *S2CResetScore) {
+	w.String(v.EntityName)
+	w.Bool(v.ObjectiveName != nil)
+	if v.ObjectiveName != nil {
+		w.String((*v.ObjectiveName))
+	}
+}
+
+// DecodeS2CResetScore 静态解码（零中间map分配）
+func DecodeS2CResetScore(r *wire.Reader, v *S2CResetScore) {
+	v.EntityName = r.String(32767)
+	if r.Bool() {
+		var ov11 string
+		ov11 = r.String(32767)
+		v.ObjectiveName = &ov11
+	}
 }
 
 // S2CRespawn 由 respawn 生成
@@ -985,13 +1098,30 @@ type S2CScoreboardScore struct {
 	ScoreName string
 	Value int32
 	DisplayName any /* option */
-	NumberFormat any /* option */
+	NumberFormat *int32
 	Styling any
 }
 
 // S2CSelectAdvancementTab 由 select_advancement_tab 生成
 type S2CSelectAdvancementTab struct {
-	Id any /* option */
+	Id *string
+}
+
+// EncodeS2CSelectAdvancementTab 静态编码（字节级与解释器对拍锁定）
+func EncodeS2CSelectAdvancementTab(w *wire.Writer, v *S2CSelectAdvancementTab) {
+	w.Bool(v.Id != nil)
+	if v.Id != nil {
+		w.String((*v.Id))
+	}
+}
+
+// DecodeS2CSelectAdvancementTab 静态解码（零中间map分配）
+func DecodeS2CSelectAdvancementTab(r *wire.Reader, v *S2CSelectAdvancementTab) {
+	if r.Bool() {
+		var ov12 string
+		ov12 = r.String(32767)
+		v.Id = &ov12
+	}
 }
 
 // S2CServerData 由 server_data 生成
@@ -1026,7 +1156,27 @@ type S2CSetCursorItem struct {
 // S2CSetPassengers 由 set_passengers 生成
 type S2CSetPassengers struct {
 	EntityId int32
-	Passengers []any
+	Passengers []int32
+}
+
+// EncodeS2CSetPassengers 静态编码（字节级与解释器对拍锁定）
+func EncodeS2CSetPassengers(w *wire.Writer, v *S2CSetPassengers) {
+	w.VarInt(int32(v.EntityId))
+	w.VarInt(int32(int32(len(v.Passengers))))
+	for _, i13 := range v.Passengers {
+		w.VarInt(int32(i13))
+	}
+}
+
+// DecodeS2CSetPassengers 静态解码（零中间map分配）
+func DecodeS2CSetPassengers(r *wire.Reader, v *S2CSetPassengers) {
+	v.EntityId = r.VarInt()
+	cn14 := int32(0)
+	cn14 = r.VarInt()
+	v.Passengers = make([]int32, cn14)
+	for i0 := range v.Passengers {
+		v.Passengers[i0] = r.VarInt()
+	}
 }
 
 // S2CSetPlayerInventory 由 set_player_inventory 生成
@@ -1359,12 +1509,92 @@ func DecodeS2CUpdateHealth(r *wire.Reader, v *S2CUpdateHealth) {
 type S2CUpdateLight struct {
 	ChunkX int32
 	ChunkZ int32
-	SkyLightMask []any
-	BlockLightMask []any
-	EmptySkyLightMask []any
-	EmptyBlockLightMask []any
-	SkyLight []any
-	BlockLight []any
+	SkyLightMask []int64
+	BlockLightMask []int64
+	EmptySkyLightMask []int64
+	EmptyBlockLightMask []int64
+	SkyLight [][]byte
+	BlockLight [][]byte
+}
+
+// EncodeS2CUpdateLight 静态编码（字节级与解释器对拍锁定）
+func EncodeS2CUpdateLight(w *wire.Writer, v *S2CUpdateLight) {
+	w.VarInt(int32(v.ChunkX))
+	w.VarInt(int32(v.ChunkZ))
+	w.VarInt(int32(int32(len(v.SkyLightMask))))
+	for _, i15 := range v.SkyLightMask {
+		w.Int64(int64(i15))
+	}
+	w.VarInt(int32(int32(len(v.BlockLightMask))))
+	for _, i16 := range v.BlockLightMask {
+		w.Int64(int64(i16))
+	}
+	w.VarInt(int32(int32(len(v.EmptySkyLightMask))))
+	for _, i17 := range v.EmptySkyLightMask {
+		w.Int64(int64(i17))
+	}
+	w.VarInt(int32(int32(len(v.EmptyBlockLightMask))))
+	for _, i18 := range v.EmptyBlockLightMask {
+		w.Int64(int64(i18))
+	}
+	w.VarInt(int32(int32(len(v.SkyLight))))
+	for _, i19 := range v.SkyLight {
+		w.VarInt(int32(int32(len(i19))))
+		_, _ = w.Write(i19)
+	}
+	w.VarInt(int32(int32(len(v.BlockLight))))
+	for _, i20 := range v.BlockLight {
+		w.VarInt(int32(int32(len(i20))))
+		_, _ = w.Write(i20)
+	}
+}
+
+// DecodeS2CUpdateLight 静态解码（零中间map分配）
+func DecodeS2CUpdateLight(r *wire.Reader, v *S2CUpdateLight) {
+	v.ChunkX = r.VarInt()
+	v.ChunkZ = r.VarInt()
+	cn21 := int32(0)
+	cn21 = r.VarInt()
+	v.SkyLightMask = make([]int64, cn21)
+	for i0 := range v.SkyLightMask {
+		v.SkyLightMask[i0] = r.Int64()
+	}
+	cn22 := int32(0)
+	cn22 = r.VarInt()
+	v.BlockLightMask = make([]int64, cn22)
+	for i0 := range v.BlockLightMask {
+		v.BlockLightMask[i0] = r.Int64()
+	}
+	cn23 := int32(0)
+	cn23 = r.VarInt()
+	v.EmptySkyLightMask = make([]int64, cn23)
+	for i0 := range v.EmptySkyLightMask {
+		v.EmptySkyLightMask[i0] = r.Int64()
+	}
+	cn24 := int32(0)
+	cn24 = r.VarInt()
+	v.EmptyBlockLightMask = make([]int64, cn24)
+	for i0 := range v.EmptyBlockLightMask {
+		v.EmptyBlockLightMask[i0] = r.Int64()
+	}
+	cn25 := int32(0)
+	cn25 = r.VarInt()
+	v.SkyLight = make([][]byte, cn25)
+	for i0 := range v.SkyLight {
+		cn26 := int32(0)
+		cn26 = r.VarInt()
+		v.SkyLight[i0] = make([]byte, cn26)
+		copy(v.SkyLight[i0], r.Bytes(len(v.SkyLight[i0])))
+	}
+	cn27 := int32(0)
+	cn27 = r.VarInt()
+	v.BlockLight = make([][]byte, cn27)
+	for i0 := range v.BlockLight {
+		cn28 := int32(0)
+		cn28 = r.VarInt()
+		v.BlockLight[i0] = make([]byte, cn28)
+		copy(v.BlockLight[i0], r.Bytes(len(v.BlockLight[i0])))
+	}
 }
 
 // S2CUpdateTime 由 update_time 生成
@@ -1745,8 +1975,37 @@ func DecodeC2SDisplayedRecipe(r *wire.Reader, v *C2SDisplayedRecipe) {
 // C2SEditBook 由 edit_book 生成
 type C2SEditBook struct {
 	Hand int32
-	Pages []any
-	Title any /* option */
+	Pages []string
+	Title *string
+}
+
+// EncodeC2SEditBook 静态编码（字节级与解释器对拍锁定）
+func EncodeC2SEditBook(w *wire.Writer, v *C2SEditBook) {
+	w.VarInt(int32(v.Hand))
+	w.VarInt(int32(int32(len(v.Pages))))
+	for _, i29 := range v.Pages {
+		w.String(i29)
+	}
+	w.Bool(v.Title != nil)
+	if v.Title != nil {
+		w.String((*v.Title))
+	}
+}
+
+// DecodeC2SEditBook 静态解码（零中间map分配）
+func DecodeC2SEditBook(r *wire.Reader, v *C2SEditBook) {
+	v.Hand = r.VarInt()
+	cn30 := int32(0)
+	cn30 = r.VarInt()
+	v.Pages = make([]string, cn30)
+	for i0 := range v.Pages {
+		v.Pages[i0] = r.String(32767)
+	}
+	if r.Bool() {
+		var ov31 string
+		ov31 = r.String(32767)
+		v.Title = &ov31
+	}
 }
 
 // C2SEnchantItem 由 enchant_item 生成
@@ -2022,8 +2281,34 @@ func DecodeC2SSelectTrade(r *wire.Reader, v *C2SSelectTrade) {
 
 // C2SSetBeaconEffect 由 set_beacon_effect 生成
 type C2SSetBeaconEffect struct {
-	PrimaryEffect any /* option */
-	SecondaryEffect any /* option */
+	PrimaryEffect *int32
+	SecondaryEffect *int32
+}
+
+// EncodeC2SSetBeaconEffect 静态编码（字节级与解释器对拍锁定）
+func EncodeC2SSetBeaconEffect(w *wire.Writer, v *C2SSetBeaconEffect) {
+	w.Bool(v.PrimaryEffect != nil)
+	if v.PrimaryEffect != nil {
+		w.VarInt(int32((*v.PrimaryEffect)))
+	}
+	w.Bool(v.SecondaryEffect != nil)
+	if v.SecondaryEffect != nil {
+		w.VarInt(int32((*v.SecondaryEffect)))
+	}
+}
+
+// DecodeC2SSetBeaconEffect 静态解码（零中间map分配）
+func DecodeC2SSetBeaconEffect(r *wire.Reader, v *C2SSetBeaconEffect) {
+	if r.Bool() {
+		var ov32 int32
+		ov32 = r.VarInt()
+		v.PrimaryEffect = &ov32
+	}
+	if r.Bool() {
+		var ov33 int32
+		ov33 = r.VarInt()
+		v.SecondaryEffect = &ov33
+	}
 }
 
 // C2SSetCreativeSlot 由 set_creative_slot 生成
@@ -2266,6 +2551,9 @@ var Codecs = map[string]genproto.SimpleCodec{
 	"toClient/camera": {ID: 87, New: func() any { return &S2CCamera{} },
 		Encode: func(w *wire.Writer, v any) { EncodeS2CCamera(w, v.(*S2CCamera)) },
 		Decode: func(r *wire.Reader, v any) { DecodeS2CCamera(r, v.(*S2CCamera)) }},
+	"toClient/chat_suggestions": {ID: 24, New: func() any { return &S2CChatSuggestions{} },
+		Encode: func(w *wire.Writer, v any) { EncodeS2CChatSuggestions(w, v.(*S2CChatSuggestions)) },
+		Decode: func(r *wire.Reader, v any) { DecodeS2CChatSuggestions(r, v.(*S2CChatSuggestions)) }},
 	"toClient/chunk_batch_finished": {ID: 12, New: func() any { return &S2CChunkBatchFinished{} },
 		Encode: func(w *wire.Writer, v any) { EncodeS2CChunkBatchFinished(w, v.(*S2CChunkBatchFinished)) },
 		Decode: func(r *wire.Reader, v any) { DecodeS2CChunkBatchFinished(r, v.(*S2CChunkBatchFinished)) }},
@@ -2278,12 +2566,18 @@ var Codecs = map[string]genproto.SimpleCodec{
 	"toClient/collect": {ID: 118, New: func() any { return &S2CCollect{} },
 		Encode: func(w *wire.Writer, v any) { EncodeS2CCollect(w, v.(*S2CCollect)) },
 		Decode: func(r *wire.Reader, v any) { DecodeS2CCollect(r, v.(*S2CCollect)) }},
+	"toClient/debug_sample": {ID: 27, New: func() any { return &S2CDebugSample{} },
+		Encode: func(w *wire.Writer, v any) { EncodeS2CDebugSample(w, v.(*S2CDebugSample)) },
+		Decode: func(r *wire.Reader, v any) { DecodeS2CDebugSample(r, v.(*S2CDebugSample)) }},
 	"toClient/end_combat_event": {ID: 60, New: func() any { return &S2CEndCombatEvent{} },
 		Encode: func(w *wire.Writer, v any) { EncodeS2CEndCombatEvent(w, v.(*S2CEndCombatEvent)) },
 		Decode: func(r *wire.Reader, v any) { DecodeS2CEndCombatEvent(r, v.(*S2CEndCombatEvent)) }},
 	"toClient/enter_combat_event": {ID: 61, New: func() any { return &S2CEnterCombatEvent{} },
 		Encode: func(w *wire.Writer, v any) { EncodeS2CEnterCombatEvent(w, v.(*S2CEnterCombatEvent)) },
 		Decode: func(r *wire.Reader, v any) { DecodeS2CEnterCombatEvent(r, v.(*S2CEnterCombatEvent)) }},
+	"toClient/entity_destroy": {ID: 71, New: func() any { return &S2CEntityDestroy{} },
+		Encode: func(w *wire.Writer, v any) { EncodeS2CEntityDestroy(w, v.(*S2CEntityDestroy)) },
+		Decode: func(r *wire.Reader, v any) { DecodeS2CEntityDestroy(r, v.(*S2CEntityDestroy)) }},
 	"toClient/entity_effect": {ID: 125, New: func() any { return &S2CEntityEffect{} },
 		Encode: func(w *wire.Writer, v any) { EncodeS2CEntityEffect(w, v.(*S2CEntityEffect)) },
 		Decode: func(r *wire.Reader, v any) { DecodeS2CEntityEffect(r, v.(*S2CEntityEffect)) }},
@@ -2323,9 +2617,15 @@ var Codecs = map[string]genproto.SimpleCodec{
 	"toClient/ping_response": {ID: 56, New: func() any { return &S2CPingResponse{} },
 		Encode: func(w *wire.Writer, v any) { EncodeS2CPingResponse(w, v.(*S2CPingResponse)) },
 		Decode: func(r *wire.Reader, v any) { DecodeS2CPingResponse(r, v.(*S2CPingResponse)) }},
+	"toClient/player_remove": {ID: 63, New: func() any { return &S2CPlayerRemove{} },
+		Encode: func(w *wire.Writer, v any) { EncodeS2CPlayerRemove(w, v.(*S2CPlayerRemove)) },
+		Decode: func(r *wire.Reader, v any) { DecodeS2CPlayerRemove(r, v.(*S2CPlayerRemove)) }},
 	"toClient/player_rotation": {ID: 67, New: func() any { return &S2CPlayerRotation{} },
 		Encode: func(w *wire.Writer, v any) { EncodeS2CPlayerRotation(w, v.(*S2CPlayerRotation)) },
 		Decode: func(r *wire.Reader, v any) { DecodeS2CPlayerRotation(r, v.(*S2CPlayerRotation)) }},
+	"toClient/recipe_book_remove": {ID: 69, New: func() any { return &S2CRecipeBookRemove{} },
+		Encode: func(w *wire.Writer, v any) { EncodeS2CRecipeBookRemove(w, v.(*S2CRecipeBookRemove)) },
+		Decode: func(r *wire.Reader, v any) { DecodeS2CRecipeBookRemove(r, v.(*S2CRecipeBookRemove)) }},
 	"toClient/recipe_book_settings": {ID: 70, New: func() any { return &S2CRecipeBookSettings{} },
 		Encode: func(w *wire.Writer, v any) { EncodeS2CRecipeBookSettings(w, v.(*S2CRecipeBookSettings)) },
 		Decode: func(r *wire.Reader, v any) { DecodeS2CRecipeBookSettings(r, v.(*S2CRecipeBookSettings)) }},
@@ -2335,12 +2635,21 @@ var Codecs = map[string]genproto.SimpleCodec{
 	"toClient/remove_entity_effect": {ID: 72, New: func() any { return &S2CRemoveEntityEffect{} },
 		Encode: func(w *wire.Writer, v any) { EncodeS2CRemoveEntityEffect(w, v.(*S2CRemoveEntityEffect)) },
 		Decode: func(r *wire.Reader, v any) { DecodeS2CRemoveEntityEffect(r, v.(*S2CRemoveEntityEffect)) }},
+	"toClient/reset_score": {ID: 73, New: func() any { return &S2CResetScore{} },
+		Encode: func(w *wire.Writer, v any) { EncodeS2CResetScore(w, v.(*S2CResetScore)) },
+		Decode: func(r *wire.Reader, v any) { DecodeS2CResetScore(r, v.(*S2CResetScore)) }},
 	"toClient/scoreboard_display_objective": {ID: 92, New: func() any { return &S2CScoreboardDisplayObjective{} },
 		Encode: func(w *wire.Writer, v any) { EncodeS2CScoreboardDisplayObjective(w, v.(*S2CScoreboardDisplayObjective)) },
 		Decode: func(r *wire.Reader, v any) { DecodeS2CScoreboardDisplayObjective(r, v.(*S2CScoreboardDisplayObjective)) }},
+	"toClient/select_advancement_tab": {ID: 79, New: func() any { return &S2CSelectAdvancementTab{} },
+		Encode: func(w *wire.Writer, v any) { EncodeS2CSelectAdvancementTab(w, v.(*S2CSelectAdvancementTab)) },
+		Decode: func(r *wire.Reader, v any) { DecodeS2CSelectAdvancementTab(r, v.(*S2CSelectAdvancementTab)) }},
 	"toClient/set_cooldown": {ID: 23, New: func() any { return &S2CSetCooldown{} },
 		Encode: func(w *wire.Writer, v any) { EncodeS2CSetCooldown(w, v.(*S2CSetCooldown)) },
 		Decode: func(r *wire.Reader, v any) { DecodeS2CSetCooldown(r, v.(*S2CSetCooldown)) }},
+	"toClient/set_passengers": {ID: 101, New: func() any { return &S2CSetPassengers{} },
+		Encode: func(w *wire.Writer, v any) { EncodeS2CSetPassengers(w, v.(*S2CSetPassengers)) },
+		Decode: func(r *wire.Reader, v any) { DecodeS2CSetPassengers(r, v.(*S2CSetPassengers)) }},
 	"toClient/set_projectile_power": {ID: 128, New: func() any { return &S2CSetProjectilePower{} },
 		Encode: func(w *wire.Writer, v any) { EncodeS2CSetProjectilePower(w, v.(*S2CSetProjectilePower)) },
 		Decode: func(r *wire.Reader, v any) { DecodeS2CSetProjectilePower(r, v.(*S2CSetProjectilePower)) }},
@@ -2371,6 +2680,9 @@ var Codecs = map[string]genproto.SimpleCodec{
 	"toClient/update_health": {ID: 98, New: func() any { return &S2CUpdateHealth{} },
 		Encode: func(w *wire.Writer, v any) { EncodeS2CUpdateHealth(w, v.(*S2CUpdateHealth)) },
 		Decode: func(r *wire.Reader, v any) { DecodeS2CUpdateHealth(r, v.(*S2CUpdateHealth)) }},
+	"toClient/update_light": {ID: 43, New: func() any { return &S2CUpdateLight{} },
+		Encode: func(w *wire.Writer, v any) { EncodeS2CUpdateLight(w, v.(*S2CUpdateLight)) },
+		Decode: func(r *wire.Reader, v any) { DecodeS2CUpdateLight(r, v.(*S2CUpdateLight)) }},
 	"toClient/update_time": {ID: 107, New: func() any { return &S2CUpdateTime{} },
 		Encode: func(w *wire.Writer, v any) { EncodeS2CUpdateTime(w, v.(*S2CUpdateTime)) },
 		Decode: func(r *wire.Reader, v any) { DecodeS2CUpdateTime(r, v.(*S2CUpdateTime)) }},
@@ -2419,6 +2731,9 @@ var Codecs = map[string]genproto.SimpleCodec{
 	"toServer/displayed_recipe": {ID: 43, New: func() any { return &C2SDisplayedRecipe{} },
 		Encode: func(w *wire.Writer, v any) { EncodeC2SDisplayedRecipe(w, v.(*C2SDisplayedRecipe)) },
 		Decode: func(r *wire.Reader, v any) { DecodeC2SDisplayedRecipe(r, v.(*C2SDisplayedRecipe)) }},
+	"toServer/edit_book": {ID: 22, New: func() any { return &C2SEditBook{} },
+		Encode: func(w *wire.Writer, v any) { EncodeC2SEditBook(w, v.(*C2SEditBook)) },
+		Decode: func(r *wire.Reader, v any) { DecodeC2SEditBook(r, v.(*C2SEditBook)) }},
 	"toServer/held_item_slot": {ID: 49, New: func() any { return &C2SHeldItemSlot{} },
 		Encode: func(w *wire.Writer, v any) { EncodeC2SHeldItemSlot(w, v.(*C2SHeldItemSlot)) },
 		Decode: func(r *wire.Reader, v any) { DecodeC2SHeldItemSlot(r, v.(*C2SHeldItemSlot)) }},
@@ -2458,6 +2773,9 @@ var Codecs = map[string]genproto.SimpleCodec{
 	"toServer/select_trade": {ID: 47, New: func() any { return &C2SSelectTrade{} },
 		Encode: func(w *wire.Writer, v any) { EncodeC2SSelectTrade(w, v.(*C2SSelectTrade)) },
 		Decode: func(r *wire.Reader, v any) { DecodeC2SSelectTrade(r, v.(*C2SSelectTrade)) }},
+	"toServer/set_beacon_effect": {ID: 48, New: func() any { return &C2SSetBeaconEffect{} },
+		Encode: func(w *wire.Writer, v any) { EncodeC2SSetBeaconEffect(w, v.(*C2SSetBeaconEffect)) },
+		Decode: func(r *wire.Reader, v any) { DecodeC2SSetBeaconEffect(r, v.(*C2SSetBeaconEffect)) }},
 	"toServer/spectate": {ID: 57, New: func() any { return &C2SSpectate{} },
 		Encode: func(w *wire.Writer, v any) { EncodeC2SSpectate(w, v.(*C2SSpectate)) },
 		Decode: func(r *wire.Reader, v any) { DecodeC2SSpectate(r, v.(*C2SSpectate)) }},
