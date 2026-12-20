@@ -164,3 +164,14 @@ func (v *VersionedConn) SendCustomPayload(channel string, data []byte) error {
 	w.Write(data)
 	return v.Send(w.Bytes())
 }
+
+// ClientCommand 客户端命令（action 语义名 perform_respawn/request_stats——
+// 死亡后服务端等待该包才重生玩家，vanilla 死亡界面「重生」按钮即此）。
+func (v *VersionedConn) ClientCommand(action string) error {
+	return v.SendPlay("client_command", map[string]any{"actionId": action})
+}
+
+// Respawn 重生请求（client_command perform_respawn 语义别名）。
+func (v *VersionedConn) Respawn() error {
+	return v.ClientCommand("perform_respawn")
+}

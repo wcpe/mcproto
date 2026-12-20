@@ -28,7 +28,9 @@ func (v *VersionedConn) PlaceBlock(hand int32, x, y, z int32, direction int32, c
 		"cursorY":     cursorY,
 		"cursorZ":     cursorZ,
 		"insideBlock": insideBlock,
-		"sequence":    int64(sequence),
+		// worldBorderHit 为 768+ 新增字段；旧版本 schema 无此字段时编码器忽略多余键。
+		"worldBorderHit": false,
+		"sequence":       int64(sequence),
 	})
 }
 
