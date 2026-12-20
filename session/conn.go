@@ -33,6 +33,23 @@ type Conn struct {
 	writeDone chan struct{}
 	closed    atomic.Bool
 	writeErr  atomic.Value
+	// backlog 阶段切换回吐帧：login/configuration 处理器按批量帧处理，
+	// 遇状态迁移即返回——同批后续帧若不 preserve 即静默丢失（实证：
+	// 服务器 login success 与首批 play 包常同 TCP 段 flush，早期 play
+	// 包被吞）。迁移点将剩余帧回吐，下一阶段 ReadPayload 先取 backlog。
+	backlogMu sync.Mutex
+	backlog   [][]byte
+}
+
+// PushbackFrames 将未消费帧按序回吐——下次 ReadPayload 优先返回。
+// 仅用于协议状态迁移点（login→play、configuration→play）。
+func (c *Conn) PushbackFrames(frames [][]byte) {
+	if len(frames) == 0 {
+		return
+	}
+	c.backlogMu.Lock()
+	c.backlog = append(frames, c.backlog...)
+	c.backlogMu.Unlock()
 }
 
 // Dial 建立 TCP 连接并启动写循环。writeQueue 为出站缓冲深度。
@@ -128,6 +145,16 @@ func (c *Conn) writeLoop() {
 // ReadPayload 从连接读入字节并解出完整载荷帧。
 // 返回 nil 表示本次读取没有完整帧（正常半包情况）。
 func (c *Conn) ReadPayload(buf []byte) ([][]byte, error) {
+	c.backlogMu.Lock()
+	pending := c.backlog
+	c.backlog = nil
+	c.backlogMu.Unlock()
+	if len(pending) > 0 {
+		// 回吐帧立即交付，不得被 nc.Read 阻塞卡住——否则无新流量时
+		// 迁移点后的首批 play 包滞留到下个 keepalive 才处理（实证 2.5s+）。
+		// socket 里的新字节安全留待下次读取，顺序不破。
+		return pending, nil
+	}
 	n, err := c.nc.Read(buf)
 	if err != nil {
 		return nil, err

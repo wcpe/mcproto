@@ -161,3 +161,84 @@ func TestCloseIdempotent(t *testing.T) {
 		t.Error("Closed() 应为 true")
 	}
 }
+
+// TestPushbackFramesOrdering 状态迁移回吐语义：
+// 批量帧中迁移点后的帧必须保序活到下次 ReadPayload。
+func TestPushbackFramesOrdering(t *testing.T) {
+	server, client := net.Pipe()
+	defer server.Close()
+	c := NewConn(client, 8)
+	defer c.Close()
+
+	// 对端一次性写入三帧（模拟 login success + 两个 play 帧同段 flush）
+	frame := func(b ...byte) []byte {
+		var out []byte
+		out = appendVarintT(out, len(b))
+		return append(out, b...)
+	}
+	payload := append(append(frame(0x02), frame(0x17, 0x01)...), frame(0x17, 0x02)...)
+	go func() { server.Write(payload) }()
+
+	buf := make([]byte, 1024)
+	frames, err := c.ReadPayload(buf)
+	if err != nil {
+		t.Fatalf("读取失败: %v", err)
+	}
+	if len(frames) != 3 {
+		t.Fatalf("帧数 %d != 3", len(frames))
+	}
+	// 消费首帧（login success），剩余两帧回吐——模拟迁移点语义
+	c.PushbackFrames(frames[1:])
+
+	// 回吐批须立即交付且不得等 socket 新字节——net.Pipe 无新数据时
+	// 若实现仍先 Read 阻塞，本断言会因超时失败（真机实证 2.5s+ 滞留）。
+	type result struct {
+		frames [][]byte
+		err    error
+	}
+	resCh := make(chan result, 1)
+	go func() {
+		f, err := c.ReadPayload(buf)
+		resCh <- result{f, err}
+	}()
+	select {
+	case res := <-resCh:
+		if res.err != nil {
+			t.Fatalf("二次读取失败: %v", res.err)
+		}
+		if len(res.frames) != 2 {
+			t.Fatalf("回吐批帧数 %d != 2", len(res.frames))
+		}
+		for i, want := range []byte{0x01, 0x02} {
+			if len(res.frames[i]) < 2 || res.frames[i][1] != want {
+				t.Errorf("回吐帧 %d 乱序: %x 期望末字节 %#x", i, res.frames[i], want)
+			}
+		}
+	case <-time.After(time.Second):
+		t.Fatal("回吐批被 nc.Read 阻塞卡住——迁移点后帧滞留缺陷回归")
+	}
+
+	// 后续新帧按序正常交付
+	go func() { server.Write(frame(0x17, 0x03)) }()
+	frames3, err := c.ReadPayload(buf)
+	if err != nil {
+		t.Fatalf("三次读取失败: %v", err)
+	}
+	if len(frames3) != 1 || len(frames3[0]) < 2 || frames3[0][1] != 0x03 {
+		t.Fatalf("新帧交付异常: %x", frames3)
+	}
+}
+
+func appendVarintT(b []byte, v int) []byte {
+	for {
+		x := byte(v & 0x7f)
+		v >>= 7
+		if v != 0 {
+			x |= 0x80
+		}
+		b = append(b, x)
+		if v == 0 {
+			return b
+		}
+	}
+}
