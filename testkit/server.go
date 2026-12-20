@@ -20,11 +20,24 @@ type MockServer struct {
 	Forge bool
 	// OnForgeValidation FML 验证结果回调。
 	OnForgeValidation func(conn net.Conn, pass bool, detail string)
+	// ModContent 模拟 mock mod 内容流量：play 态向客户端发
+	// testmod:sync ping（custom_payload 字节手工构造），验证 pong 应答。
+	// 包 id 按协议 763（1.20.1）手工钉死——与 keepalive 0x23 同款纪律。
+	ModContent bool
+	// OnModValidation mod 内容验证结果回调。
+	OnModValidation func(conn net.Conn, pass bool, detail string)
 
 	ln          net.Listener
 	forgePass   atomic.Int64
 	forgeFail   atomic.Int64
+	modPass     atomic.Int64
+	modFail     atomic.Int64
 	connections atomic.Int64
+}
+
+// ModStats mod 内容验证计数。
+func (s *MockServer) ModStats() (pass, fail int64) {
+	return s.modPass.Load(), s.modFail.Load()
 }
 
 // ForgeStats FML 验证计数。
@@ -120,18 +133,57 @@ func (s *MockServer) loop(c net.Conn) {
 		defer noiseTick.Stop()
 	}
 	errCh := make(chan error, 1)
+	framesCh := make(chan []byte, 64)
 	go func() {
 		for {
-			if _, err := readFrame(c); err != nil {
+			f, err := readFrame(c)
+			if err != nil {
 				errCh <- err
 				return
 			}
+			select {
+			case framesCh <- f:
+			default:
+			}
 		}
 	}()
+	var modPing *modPingExpect
+	var modTimer *time.Timer
+	var modTimeout <-chan time.Time
+	if s.ModContent {
+		modPing = sendTestmodPing(c, 1)
+		modTimer = time.NewTimer(3 * time.Second)
+		modTimeout = modTimer.C
+		defer modTimer.Stop()
+	}
 	for {
 		select {
 		case <-errCh:
 			return
+		case frame := <-framesCh:
+			if s.ModContent && modPing != nil {
+				if pass, detail, done := validateTestmodPong(frame, modPing); done {
+					if pass {
+						s.modPass.Add(1)
+					} else {
+						s.modFail.Add(1)
+					}
+					if s.OnModValidation != nil {
+						s.OnModValidation(c, pass, detail)
+					}
+					modPing = nil
+					if modTimer != nil {
+						modTimer.Stop()
+					}
+				}
+			}
+		case <-modTimeout:
+			s.modFail.Add(1)
+			if s.OnModValidation != nil {
+				s.OnModValidation(c, false, "pong 应答超时")
+			}
+			modPing = nil
+			modTimeout = nil
 		case <-ka.C:
 			kb := []byte{0x23}
 			var v [8]byte
@@ -151,6 +203,89 @@ func (s *MockServer) loop(c net.Conn) {
 			time.Sleep(10 * time.Millisecond)
 		}
 	}
+}
+
+// ---- mock mod 内容协议 testmod:sync（字节手工构造，763 钉版）----
+// 协议规格（示例 mock mod，供客户端对接验证）：
+//   S→C ping: varint(1) + varint(pingId) + int64be(timestamp)
+//   C→S pong: varint(2) + varint(pingId 回显) + int64be(timestamp 回显)
+
+// TestmodSyncChannel mock mod 内容通道名。
+const TestmodSyncChannel = "testmod:sync"
+
+// 763 play 态 custom_payload 包 id（手工钉死，与 keepalive 同款纪律）：
+const (
+	clientboundCustomPayload763 = 0x17
+	serverboundCustomPayload763 = 0x0d
+)
+
+type modPingExpect struct {
+	id  int
+	ts  int64
+}
+
+func sendTestmodPing(c net.Conn, pingID int) *modPingExpect {
+	ts := time.Now().UnixMilli()
+	payload := appendVarint(nil, 1) // msgType ping
+	payload = appendVarint(payload, pingID)
+	var v [8]byte
+	binary.BigEndian.PutUint64(v[:], uint64(ts))
+	payload = append(payload, v[:]...)
+	// custom_payload 包体：id + string(channel) + opaque data
+	body := []byte{clientboundCustomPayload763}
+	body = appendVarint(body, len(TestmodSyncChannel))
+	body = append(body, TestmodSyncChannel...)
+	body = append(body, payload...)
+	writeFrame(c, body)
+	return &modPingExpect{id: pingID, ts: ts}
+}
+
+// validateTestmodPong 校验一帧是否为期望的 pong。
+// done=false 表示该帧与本协议无关（其他流量），继续等待。
+func validateTestmodPong(frame []byte, expect *modPingExpect) (pass bool, detail string, done bool) {
+	if len(frame) < 2 || frame[0] != serverboundCustomPayload763 {
+		return false, "", false
+	}
+	rest := frame[1:]
+	chLen, n := consumeVarint(rest)
+	if n <= 0 || len(rest) < n+chLen {
+		return false, "", false
+	}
+	channel := string(rest[n : n+chLen])
+	if channel != TestmodSyncChannel {
+		return false, "", false // 其他通道流量（register/brand 等）与本协议无关
+	}
+	data := rest[n+chLen:]
+	msgType, m := consumeVarint(data)
+	if m <= 0 {
+		return false, "pong 负载为空或畸形", true
+	}
+	if msgType != 2 {
+		return false, fmt.Sprintf("消息类型 %d 非 pong(2)", msgType), true
+	}
+	pongID, k := consumeVarint(data[m:])
+	if k <= 0 || len(data) < m+k+8 {
+		return false, "pong 负载截断", true
+	}
+	ts := int64(binary.BigEndian.Uint64(data[m+k : m+k+8]))
+	if pongID != expect.id {
+		return false, fmt.Sprintf("pingId 回显 %d != 期望 %d", pongID, expect.id), true
+	}
+	if ts != expect.ts {
+		return false, "时间戳未回显", true
+	}
+	return true, "pong 回显正确", true
+}
+
+func consumeVarint(buf []byte) (int, int) {
+	var v int
+	for i := 0; i < 5 && i < len(buf); i++ {
+		v |= int(buf[i]&0x7f) << (7 * i)
+		if buf[i]&0x80 == 0 {
+			return v, i + 1
+		}
+	}
+	return 0, -1
 }
 
 // ---- 底层 varint 帧读写（独立实现，交叉验证）----
