@@ -168,7 +168,7 @@ func EncodeS2CChatSuggestions(w *wire.Writer, v *S2CChatSuggestions) {
 // DecodeS2CChatSuggestions 静态解码（零中间map分配）
 func DecodeS2CChatSuggestions(r *wire.Reader, v *S2CChatSuggestions) {
 	v.Action = r.VarInt()
-	cn2 := int32(0)
+	var cn2 int32
 	cn2 = r.VarInt()
 	v.Entries = make([]string, cn2)
 	for i0 := range v.Entries {
@@ -390,7 +390,7 @@ func EncodeS2CEntityDestroy(w *wire.Writer, v *S2CEntityDestroy) {
 
 // DecodeS2CEntityDestroy 静态解码（零中间map分配）
 func DecodeS2CEntityDestroy(r *wire.Reader, v *S2CEntityDestroy) {
-	cn4 := int32(0)
+	var cn4 int32
 	cn4 = r.VarInt()
 	v.EntityIds = make([]int32, cn4)
 	for i0 := range v.EntityIds {
@@ -946,7 +946,7 @@ func EncodeS2CPlayerRemove(w *wire.Writer, v *S2CPlayerRemove) {
 
 // DecodeS2CPlayerRemove 静态解码（零中间map分配）
 func DecodeS2CPlayerRemove(r *wire.Reader, v *S2CPlayerRemove) {
-	cn6 := int32(0)
+	var cn6 int32
 	cn6 = r.VarInt()
 	v.Players = make([][16]byte, cn6)
 	for i0 := range v.Players {
@@ -1230,7 +1230,7 @@ func EncodeS2CSetPassengers(w *wire.Writer, v *S2CSetPassengers) {
 // DecodeS2CSetPassengers 静态解码（零中间map分配）
 func DecodeS2CSetPassengers(r *wire.Reader, v *S2CSetPassengers) {
 	v.EntityId = r.VarInt()
-	cn11 := int32(0)
+	var cn11 int32
 	cn11 = r.VarInt()
 	v.Passengers = make([]int32, cn11)
 	for i0 := range v.Passengers {
@@ -1560,44 +1560,44 @@ func EncodeS2CUpdateLight(w *wire.Writer, v *S2CUpdateLight) {
 func DecodeS2CUpdateLight(r *wire.Reader, v *S2CUpdateLight) {
 	v.ChunkX = r.VarInt()
 	v.ChunkZ = r.VarInt()
-	cn18 := int32(0)
+	var cn18 int32
 	cn18 = r.VarInt()
 	v.SkyLightMask = make([]int64, cn18)
 	for i0 := range v.SkyLightMask {
 		v.SkyLightMask[i0] = r.Int64()
 	}
-	cn19 := int32(0)
+	var cn19 int32
 	cn19 = r.VarInt()
 	v.BlockLightMask = make([]int64, cn19)
 	for i0 := range v.BlockLightMask {
 		v.BlockLightMask[i0] = r.Int64()
 	}
-	cn20 := int32(0)
+	var cn20 int32
 	cn20 = r.VarInt()
 	v.EmptySkyLightMask = make([]int64, cn20)
 	for i0 := range v.EmptySkyLightMask {
 		v.EmptySkyLightMask[i0] = r.Int64()
 	}
-	cn21 := int32(0)
+	var cn21 int32
 	cn21 = r.VarInt()
 	v.EmptyBlockLightMask = make([]int64, cn21)
 	for i0 := range v.EmptyBlockLightMask {
 		v.EmptyBlockLightMask[i0] = r.Int64()
 	}
-	cn22 := int32(0)
+	var cn22 int32
 	cn22 = r.VarInt()
 	v.SkyLight = make([][]byte, cn22)
 	for i0 := range v.SkyLight {
-		cn23 := int32(0)
+		var cn23 int32
 		cn23 = r.VarInt()
 		v.SkyLight[i0] = make([]byte, cn23)
 		copy(v.SkyLight[i0], r.Bytes(len(v.SkyLight[i0])))
 	}
-	cn24 := int32(0)
+	var cn24 int32
 	cn24 = r.VarInt()
 	v.BlockLight = make([][]byte, cn24)
 	for i0 := range v.BlockLight {
-		cn25 := int32(0)
+		var cn25 int32
 		cn25 = r.VarInt()
 		v.BlockLight[i0] = make([]byte, cn25)
 		copy(v.BlockLight[i0], r.Bytes(len(v.BlockLight[i0])))
@@ -1993,7 +1993,7 @@ func EncodeC2SEditBook(w *wire.Writer, v *C2SEditBook) {
 // DecodeC2SEditBook 静态解码（零中间map分配）
 func DecodeC2SEditBook(r *wire.Reader, v *C2SEditBook) {
 	v.Hand = r.VarInt()
-	cn27 := int32(0)
+	var cn27 int32
 	cn27 = r.VarInt()
 	v.Pages = make([]string, cn27)
 	for i0 := range v.Pages {

@@ -414,8 +414,10 @@ func (g *generator) emitRead(ty schema.Type, acc, ind string, depth int) {
 		if t.Count > 0 {
 			fmt.Fprintf(&g.buf, "%s%s = make(%s, %d)\n", ind, acc, goType(ty), t.Count)
 		} else {
-			fmt.Fprintf(&g.buf, "%s%s := %s(0)\n", ind, cnt, countGoType(t.CountType))
-			g.emitNativeReadValue(string(t.CountType.(schema.Native)), cnt, ind)
+			// 计数统一 int32 落地：i8/u8/varlong 等非 varint 计数前缀
+			// 直读会得到异类型值——显式 int32 转换消除类型不匹配
+			fmt.Fprintf(&g.buf, "%svar %s int32\n", ind, cnt)
+			g.emitCountRead(t.CountType.(schema.Native), cnt, ind)
 			fmt.Fprintf(&g.buf, "%s%s = make(%s, %s)\n", ind, acc, goType(ty), cnt)
 		}
 		if n, ok := t.Type.(schema.Native); ok && string(n) == "u8" {
@@ -433,6 +435,24 @@ func (g *generator) emitRead(ty schema.Type, acc, ind string, depth int) {
 		g.emitRead(t.Type, tmp, ind+"\t", depth+1)
 		fmt.Fprintf(&g.buf, "%s\t%s = &%s\n", ind, acc, tmp)
 		fmt.Fprintf(&g.buf, "%s}\n", ind)
+	}
+}
+
+// emitCountRead 计数前缀读取——按原生种类显式 int32 归一。
+func (g *generator) emitCountRead(n schema.Native, acc, ind string) {
+	switch string(n) {
+	case "varint", "varmint":
+		fmt.Fprintf(&g.buf, "%s%s = r.VarInt()\n", ind, acc)
+	case "i8", "u8":
+		fmt.Fprintf(&g.buf, "%s%s = int32(r.Byte())\n", ind, acc)
+	case "i16":
+		fmt.Fprintf(&g.buf, "%s%s = int32(r.Int16())\n", ind, acc)
+	case "u16":
+		fmt.Fprintf(&g.buf, "%s%s = int32(r.Uint16())\n", ind, acc)
+	case "i32", "u32":
+		fmt.Fprintf(&g.buf, "%s%s = r.Int32()\n", ind, acc)
+	default:
+		fmt.Fprintf(&g.buf, "%s%s = r.VarInt()\n", ind, acc)
 	}
 }
 
