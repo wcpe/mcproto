@@ -54,7 +54,7 @@ func TraverseConfiguration(c *Conn, reg *schema.Registry, protocol int32, hooks 
 		if err != nil {
 			return fmt.Errorf("configuration 阶段读取失败: %w", err)
 		}
-		for _, frame := range frames {
+		for fi, frame := range frames {
 			r := wire.NewReader(frame)
 			id := r.VarInt()
 			name, ok := reg.PacketName("configuration", "toClient", id)
@@ -75,6 +75,8 @@ func TraverseConfiguration(c *Conn, reg *schema.Registry, protocol int32, hooks 
 				if err := c.Send(ack.Bytes()); err != nil {
 					return err
 				}
+				// finish 后同批后续帧已是 play 态——回吐防吞。
+				c.PushbackFrames(frames[fi+1:])
 				return nil
 			case "keep_alive":
 				// 原样回声（keepalive id 为 long 或版本相关负载，直接回显字节）

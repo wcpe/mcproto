@@ -100,7 +100,7 @@ func PerformHandshakeAndLogin(c *Conn, req LoginRequest) (*LoginResult, error) {
 		if err != nil {
 			return nil, fmt.Errorf("登录阶段读取失败: %w", err)
 		}
-		for _, frame := range frames {
+		for fi, frame := range frames {
 			r := wire.NewReader(frame)
 			id := r.VarInt()
 			switch id {
@@ -134,6 +134,9 @@ func PerformHandshakeAndLogin(c *Conn, req LoginRequest) (*LoginResult, error) {
 					return nil, err
 				}
 			case cbLoginSuccess:
+				// 同批后续帧是 play/configuration 态流量——回吐防吞
+				//（服务器常把 login success 与首批数据同段 flush）。
+				c.PushbackFrames(frames[fi+1:])
 				res := &LoginResult{Username: req.Username}
 				uuidBytes := r.Bytes(16)
 				if len(uuidBytes) == 16 {
