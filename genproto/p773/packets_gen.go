@@ -4,6 +4,7 @@
 package p773
 
 import (
+	"github.com/wcpe/mcproto/genproto"
 	"github.com/wcpe/mcproto/internal/wire"
 )
 
@@ -407,6 +408,14 @@ func DecodeS2CEntityLook(r *wire.Reader, v *S2CEntityLook) {
 	v.OnGround = r.Bool()
 }
 
+// EntityIDOf 实现 genproto.EntityCarrier。
+func (v *S2CEntityLook) EntityIDOf() int32 { return v.EntityId }
+
+// LookFields 实现 genproto.EntityLook。
+func (v *S2CEntityLook) LookFields() (yaw, pitch int8) {
+	return v.Yaw, v.Pitch
+}
+
 // S2CEntityMetadata 由 entity_metadata 生成
 type S2CEntityMetadata struct {
 	EntityId int32
@@ -444,6 +453,19 @@ func DecodeS2CEntityMoveLook(r *wire.Reader, v *S2CEntityMoveLook) {
 	v.Yaw = int8(r.Byte())
 	v.Pitch = int8(r.Byte())
 	v.OnGround = r.Bool()
+}
+
+// EntityIDOf 实现 genproto.EntityCarrier。
+func (v *S2CEntityMoveLook) EntityIDOf() int32 { return v.EntityId }
+
+// LookFields 实现 genproto.EntityLook。
+func (v *S2CEntityMoveLook) LookFields() (yaw, pitch int8) {
+	return v.Yaw, v.Pitch
+}
+
+// RelMoveFields 实现 genproto.RelMove（位置分量）。
+func (v *S2CEntityMoveLook) RelMoveFields() (int32, int16, int16, int16, bool) {
+	return v.EntityId, v.DX, v.DY, v.DZ, v.OnGround
 }
 
 // S2CEntitySoundEffect 由 entity_sound_effect 生成
@@ -902,6 +924,11 @@ func DecodeS2CRelEntityMove(r *wire.Reader, v *S2CRelEntityMove) {
 	v.DY = r.Int16()
 	v.DZ = r.Int16()
 	v.OnGround = r.Bool()
+}
+
+// RelMoveFields 实现 genproto.RelMove。
+func (v *S2CRelEntityMove) RelMoveFields() (int32, int16, int16, int16, bool) {
+	return v.EntityId, v.DX, v.DY, v.DZ, v.OnGround
 }
 
 // S2CRemoveEntityEffect 由 remove_entity_effect 生成
@@ -2245,16 +2272,8 @@ type C2SWindowClick struct {
 	CursorItem any /* option */
 }
 
-// SimpleCodec 直译包通用 codec 面（测试/分派用）。
-type SimpleCodec struct {
-	ID     int32
-	New    func() any
-	Encode func(w *wire.Writer, v any)
-	Decode func(r *wire.Reader, v any)
-}
-
 // Codecs 键 "dir/name"（dir 为 toClient/toServer）。
-var Codecs = map[string]SimpleCodec{
+var Codecs = map[string]genproto.SimpleCodec{
 	"toClient/abilities": {ID: 62, New: func() any { return &S2CAbilities{} },
 		Encode: func(w *wire.Writer, v any) { EncodeS2CAbilities(w, v.(*S2CAbilities)) },
 		Decode: func(r *wire.Reader, v any) { DecodeS2CAbilities(r, v.(*S2CAbilities)) }},
@@ -2478,3 +2497,5 @@ var Codecs = map[string]SimpleCodec{
 		Encode: func(w *wire.Writer, v any) { EncodeC2SVehicleMove(w, v.(*C2SVehicleMove)) },
 		Decode: func(r *wire.Reader, v any) { DecodeC2SVehicleMove(r, v.(*C2SVehicleMove)) }},
 }
+
+func init() { genproto.Register(773, Codecs) }

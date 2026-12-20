@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"sync"
 
+	"github.com/wcpe/mcproto/genproto"
 	"github.com/wcpe/mcproto/internal/wire"
 	"github.com/wcpe/mcproto/schema"
 )
@@ -256,4 +257,34 @@ func (v *VersionedConn) DecodeClientbound(name string, body []byte) (map[string]
 		return nil, true, err
 	}
 	return m, true, nil
+}
+
+// DecodeTypedClientbound 类型化入站解码：生成码命中即静态解码返回
+// 类型化结构体指针（零中间 map 分配，基准 21.6x 于解释器）；
+// 未命中返回 (nil, false)——调用方回退 DecodeClientbound 解释器路径。
+// body 为剥掉包 id 的包体。
+func (v *VersionedConn) DecodeTypedClientbound(name string, body []byte) (any, bool) {
+	codec, ok := genproto.Lookup(v.Protocol, "toClient", name)
+	if !ok {
+		return nil, false
+	}
+	out := codec.New()
+	r := wire.NewReader(body)
+	codec.Decode(r, out)
+	return out, true
+}
+
+// SendPlayTyped 类型化出站直编：packet 为生成结构体指针（如
+// &p763.C2SArmAnimation{...}）。生成码未命中返回错误——调用方
+// 应回退 SendPlay 解释器路径。生成字节与解释器逐字节对拍锁定，
+// 无运行时布局校验开销。
+func (v *VersionedConn) SendPlayTyped(name string, packet any) error {
+	codec, ok := genproto.Lookup(v.Protocol, "toServer", name)
+	if !ok {
+		return fmt.Errorf("play.toServer 包 %s 在协议 %d 无生成 codec", name, v.Protocol)
+	}
+	w := wire.NewWriterCap(64)
+	w.VarInt(codec.ID)
+	codec.Encode(w, packet)
+	return v.Send(w.Bytes())
 }
