@@ -48,7 +48,8 @@ func (c *Conn) PushbackFrames(frames [][]byte) {
 		return
 	}
 	c.backlogMu.Lock()
-	c.backlog = append(frames, c.backlog...)
+	// 追加在既有回吐之后：既有 backlog 是更早批次读出的帧，流序在前。
+	c.backlog = append(c.backlog, frames...)
 	c.backlogMu.Unlock()
 }
 
