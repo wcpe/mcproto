@@ -25,6 +25,10 @@ type MockServer struct {
 	// 包 id 按协议 763（1.20.1）手工钉死——与 keepalive 0x23 同款纪律。
 	ModContent bool
 	// OnModValidation mod 内容验证结果回调。
+
+	// OnServerboundFrame 通用上行帧观察钩子（byte-level 行为断言通道）。
+	// 在帧消费循环内同步调用——实现方不得阻塞。
+	OnServerboundFrame func(conn net.Conn, frame []byte)
 	OnModValidation func(conn net.Conn, pass bool, detail string)
 
 	ln          net.Listener
@@ -161,6 +165,9 @@ func (s *MockServer) loop(c net.Conn) {
 		case <-errCh:
 			return
 		case frame := <-framesCh:
+			if s.OnServerboundFrame != nil {
+				s.OnServerboundFrame(c, frame)
+			}
 			if s.ModContent && modPing != nil {
 				if pass, detail, done := validateTestmodPong(frame, modPing); done {
 					if pass {
