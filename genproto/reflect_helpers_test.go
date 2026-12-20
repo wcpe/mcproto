@@ -35,10 +35,69 @@ func setField(rv reflect.Value, name string, val any) {
 	if !fv.IsValid() || !fv.CanSet() {
 		return
 	}
-	vv := reflect.ValueOf(val)
-	if vv.Type().ConvertibleTo(fv.Type()) {
-		fv.Set(vv.Convert(fv.Type()))
+	cv := convertValue(val, fv.Type())
+	if cv.IsValid() {
+		fv.Set(cv)
 	}
+}
+
+// convertValue 解释器值形态到生成结构体字段类型的递归转换：
+// option 指针分配、数组 []any→[]T 逐元素、标量直接 ConvertibleTo。
+func convertValue(val any, rt reflect.Type) reflect.Value {
+	if val == nil {
+		return reflect.Value{}
+	}
+	if rt.Kind() == reflect.Ptr {
+		ev := convertValue(val, rt.Elem())
+		if !ev.IsValid() {
+			return reflect.Value{}
+		}
+		pv := reflect.New(rt.Elem())
+		pv.Elem().Set(ev)
+		return pv
+	}
+	if rt.Kind() == reflect.Slice && rt.Elem().Kind() != reflect.Uint8 {
+		arr, ok := val.([]any)
+		if !ok {
+			// 解释器偶发 []T 落地——直接可转即转
+			vv := reflect.ValueOf(val)
+			if vv.IsValid() && vv.Type().ConvertibleTo(rt) {
+				return vv.Convert(rt)
+			}
+			return reflect.Value{}
+		}
+		sv := reflect.MakeSlice(rt, len(arr), len(arr))
+		for i, e := range arr {
+			ev := convertValue(e, rt.Elem())
+			if !ev.IsValid() {
+				return reflect.Value{}
+			}
+			sv.Index(i).Set(ev)
+		}
+		return sv
+	}
+	// []byte 目标：解释器数组值 []any 逐元素转字节——
+	// 嵌套字节数组（update_light 光掩码）的落地路径。
+	if rt.Kind() == reflect.Slice && rt.Elem().Kind() == reflect.Uint8 {
+		if arr, ok := val.([]any); ok {
+			bv := reflect.MakeSlice(rt, len(arr), len(arr))
+			for i, e := range arr {
+				ev := reflect.ValueOf(e)
+				if !ev.IsValid() {
+					return reflect.Value{}
+				}
+				if ev.Type().ConvertibleTo(rt.Elem()) {
+					bv.Index(i).Set(ev.Convert(rt.Elem()))
+				}
+			}
+			return bv
+		}
+	}
+	vv := reflect.ValueOf(val)
+	if vv.IsValid() && vv.Type().ConvertibleTo(rt) {
+		return vv.Convert(rt)
+	}
+	return reflect.Value{}
 }
 
 func readField(rv reflect.Value, name string) any {
@@ -78,6 +137,12 @@ func normalizeValue(v any) any {
 		return fmt.Sprintf("%x", x[:])
 	case []byte:
 		return fmt.Sprintf("%x", x)
+	case []any:
+		out := make([]any, len(x))
+		for i, e := range x {
+			out[i] = normalizeValue(e)
+		}
+		return out
 	}
 	return v
 }

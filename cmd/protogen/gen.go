@@ -18,6 +18,7 @@ import (
 // 历史版本曾错编为 varint，运行时字节全错。字节级对拍测试兜底。
 
 type generator struct {
+	cntSeq int
 	reg   *schema.Registry
 	pkg   string
 	state string
@@ -153,8 +154,14 @@ func goType(ty schema.Type) string {
 		}
 		return "any /* named:" + string(t) + " */"
 	case *schema.Option:
+		if isSimpleNative(t.Type) {
+			return "*" + goType(t.Type)
+		}
 		return "any /* option */"
 	case *schema.Array:
+		if isGeneratable(ty) {
+			return "[]" + goType(t.Type)
+		}
 		return "[]any"
 	case *schema.Container:
 		return "map[string]any"
@@ -176,7 +183,7 @@ func (g *generator) emitPacket(dir, name string, cont *schema.Container) {
 
 	simple := true
 	for _, f := range cont.Fields {
-		if f.Anon || !isSimpleNative(f.Type) {
+		if f.Anon || !isGeneratable(f.Type) {
 			simple = false
 			break
 		}
@@ -192,14 +199,14 @@ func (g *generator) emitPacket(dir, name string, cont *schema.Container) {
 	fmt.Fprintf(&g.buf, "// Encode%s 静态编码（字节级与解释器对拍锁定）\n", n)
 	fmt.Fprintf(&g.buf, "func Encode%s(w *wire.Writer, v *%s) {\n", n, n)
 	for _, f := range cont.Fields {
-		g.emitNativeWrite(f)
+		g.emitWrite(f.Type, "v."+goName(f.Name), "	", 0)
 	}
 	g.buf.WriteString("}\n\n")
 
 	fmt.Fprintf(&g.buf, "// Decode%s 静态解码（零中间map分配）\n", n)
 	fmt.Fprintf(&g.buf, "func Decode%s(r *wire.Reader, v *%s) {\n", n, n)
 	for _, f := range cont.Fields {
-		g.emitNativeRead(f)
+		g.emitRead(f.Type, "v."+goName(f.Name), "	", 0)
 	}
 	g.buf.WriteString("}\n\n")
 	g.emitAccessors(dir, name, n, cont)
@@ -264,6 +271,32 @@ func isSimpleNative(ty schema.Type) bool {
 	case "bool", "i8", "u8", "i16", "u16", "i32", "u32", "i64", "u64",
 		"f32", "f64", "varint", "varlong", "varmint", "string", "pstring", "UUID":
 		return true
+	}
+	return false
+}
+
+// isGeneratable 递归生成可行性判定（覆盖率扩展核心）：
+//   - 原生直译（isSimpleNative）
+//   - Array：元素可生成 且 计数形态可生成（CountType 原生计数前缀 / Count 定长）
+//   - Option：inner 原生直译——bool 前缀+值两相形态
+// 其余（switch/嵌套容器引用/bitfield/nbt/count 引用表达式）仍退场解释器。
+func isGeneratable(ty schema.Type) bool {
+	switch t := ty.(type) {
+	case schema.Native:
+		return isSimpleNative(ty)
+	case *schema.Array:
+		if !isGeneratable(t.Type) {
+			return false
+		}
+		if t.Count > 0 {
+			return true // 定长无计数前缀
+		}
+		if t.CountType != nil && isSimpleNative(t.CountType) {
+			return true
+		}
+		return false
+	case *schema.Option:
+		return isSimpleNative(t.Type)
 	}
 	return false
 }
@@ -333,5 +366,168 @@ func (g *generator) emitNativeRead(f schema.Field) {
 		fmt.Fprintf(&g.buf, "\t%s = r.String(32767)\n", field)
 	case "UUID":
 		fmt.Fprintf(&g.buf, "\tcopy(%s[:], r.Bytes(16))\n", field)
+	}
+}
+
+// emitWrite 递归写字节生成：原生直译/数组/可选项三形态。
+// 数组计数形态：定长（无前缀）或原生计数前缀（varint 等）。
+// depth 生成唯一循环变量——嵌套数组（update_light 光掩码实证）
+//  naive i/e 复用会影子塌陷。u8 数组走批量写字节快道。
+func (g *generator) emitWrite(ty schema.Type, acc, ind string, depth int) {
+	switch t := ty.(type) {
+	case schema.Native:
+		g.emitNativeWriteValue(string(t), acc, ind)
+	case *schema.Array:
+		if n, ok := t.Type.(schema.Native); ok && string(n) == "u8" {
+			// u8 数组快道：计数前缀后整段写字节——与逐字节循环字节完全同构
+			if t.CountType != nil && isSimpleNative(t.CountType) {
+				g.emitNativeWriteValue(string(t.CountType.(schema.Native)), "int32(len("+acc+"))", ind)
+			}
+			fmt.Fprintf(&g.buf, "%s_, _ = w.Write(%s)\n", ind, acc)
+			return
+		}
+		if t.CountType != nil && isSimpleNative(t.CountType) {
+			g.emitNativeWriteValue(string(t.CountType.(schema.Native)), "int32(len("+acc+"))", ind)
+		}
+		g.cntSeq++
+		iv := fmt.Sprintf("i%d", g.cntSeq)
+		fmt.Fprintf(&g.buf, "%sfor _, %s := range %s {\n", ind, iv, acc)
+		g.emitWrite(t.Type, iv, ind+"\t", depth+1)
+		fmt.Fprintf(&g.buf, "%s}\n", ind)
+	case *schema.Option:
+		fmt.Fprintf(&g.buf, "%sw.Bool(%s != nil)\n", ind, acc)
+		fmt.Fprintf(&g.buf, "%sif %s != nil {\n", ind, acc)
+		g.emitWrite(t.Type, "(*"+acc+")", ind+"\t", depth+1)
+		fmt.Fprintf(&g.buf, "%s}\n", ind)
+	}
+}
+
+// emitRead 递归读字节生成——emitWrite 镜像。
+func (g *generator) emitRead(ty schema.Type, acc, ind string, depth int) {
+	switch t := ty.(type) {
+	case schema.Native:
+		g.emitNativeReadValue(string(t), acc, ind)
+	case *schema.Array:
+		g.cntSeq++
+		cnt := fmt.Sprintf("cn%d", g.cntSeq)
+		iv := fmt.Sprintf("i%d", depth)
+		if t.Count > 0 {
+			fmt.Fprintf(&g.buf, "%s%s = make(%s, %d)\n", ind, acc, goType(ty), t.Count)
+		} else {
+			// 计数统一 int32 落地：i8/u8/varlong 等非 varint 计数前缀
+			// 直读会得到异类型值——显式 int32 转换消除类型不匹配
+			fmt.Fprintf(&g.buf, "%svar %s int32\n", ind, cnt)
+			g.emitCountRead(t.CountType.(schema.Native), cnt, ind)
+			fmt.Fprintf(&g.buf, "%s%s = make(%s, %s)\n", ind, acc, goType(ty), cnt)
+		}
+		if n, ok := t.Type.(schema.Native); ok && string(n) == "u8" {
+			fmt.Fprintf(&g.buf, "%scopy(%s, r.Bytes(len(%s)))\n", ind, acc, acc)
+			return
+		}
+		fmt.Fprintf(&g.buf, "%sfor %s := range %s {\n", ind, iv, acc)
+		g.emitRead(t.Type, acc+"["+iv+"]", ind+"\t", depth+1)
+		fmt.Fprintf(&g.buf, "%s}\n", ind)
+	case *schema.Option:
+		fmt.Fprintf(&g.buf, "%sif r.Bool() {\n", ind)
+		g.cntSeq++
+	tmp := fmt.Sprintf("ov%d", g.cntSeq)
+		fmt.Fprintf(&g.buf, "%s\tvar %s %s\n", ind, tmp, goType(t.Type))
+		g.emitRead(t.Type, tmp, ind+"\t", depth+1)
+		fmt.Fprintf(&g.buf, "%s\t%s = &%s\n", ind, acc, tmp)
+		fmt.Fprintf(&g.buf, "%s}\n", ind)
+	}
+}
+
+// emitCountRead 计数前缀读取——按原生种类显式 int32 归一。
+func (g *generator) emitCountRead(n schema.Native, acc, ind string) {
+	switch string(n) {
+	case "varint", "varmint":
+		fmt.Fprintf(&g.buf, "%s%s = r.VarInt()\n", ind, acc)
+	case "i8", "u8":
+		fmt.Fprintf(&g.buf, "%s%s = int32(r.Byte())\n", ind, acc)
+	case "i16":
+		fmt.Fprintf(&g.buf, "%s%s = int32(r.Int16())\n", ind, acc)
+	case "u16":
+		fmt.Fprintf(&g.buf, "%s%s = int32(r.Uint16())\n", ind, acc)
+	case "i32", "u32":
+		fmt.Fprintf(&g.buf, "%s%s = r.Int32()\n", ind, acc)
+	default:
+		fmt.Fprintf(&g.buf, "%s%s = r.VarInt()\n", ind, acc)
+	}
+}
+
+func countGoType(ty schema.Type) string {
+	if n, ok := ty.(schema.Native); ok {
+		switch string(n) {
+		case "varint", "varmint", "i32", "u32":
+			return "int32"
+		case "i8", "u8":
+			return "int32"
+		case "i16", "u16":
+			return "int32"
+		}
+	}
+	return "int32"
+}
+
+// emitNativeWriteValue 原生类型值写字节——emitNativeWrite 的值语义重构版。
+func (g *generator) emitNativeWriteValue(native, acc, ind string) {
+	switch native {
+	case "bool":
+		fmt.Fprintf(&g.buf, "%sw.Bool(%s)\n", ind, acc)
+	case "i8", "u8":
+		fmt.Fprintf(&g.buf, "%sw.Byte(byte(%s))\n", ind, acc)
+	case "i16":
+		fmt.Fprintf(&g.buf, "%sw.Int16(int16(%s))\n", ind, acc)
+	case "u16":
+		fmt.Fprintf(&g.buf, "%sw.Uint16(uint16(%s))\n", ind, acc)
+	case "i32", "u32":
+		fmt.Fprintf(&g.buf, "%sw.Int32(int32(%s))\n", ind, acc)
+	case "i64", "u64":
+		fmt.Fprintf(&g.buf, "%sw.Int64(int64(%s))\n", ind, acc)
+	case "varint", "varmint":
+		fmt.Fprintf(&g.buf, "%sw.VarInt(int32(%s))\n", ind, acc)
+	case "varlong":
+		fmt.Fprintf(&g.buf, "%sw.VarLong(int64(%s))\n", ind, acc)
+	case "f32":
+		fmt.Fprintf(&g.buf, "%sw.Float32(%s)\n", ind, acc)
+	case "f64":
+		fmt.Fprintf(&g.buf, "%sw.Float64(%s)\n", ind, acc)
+	case "string", "pstring":
+		fmt.Fprintf(&g.buf, "%sw.String(%s)\n", ind, acc)
+	case "UUID":
+		fmt.Fprintf(&g.buf, "%s_, _ = w.Write(%s[:])\n", ind, acc)
+	}
+}
+
+// emitNativeReadValue 原生类型值读字节——emitNativeWriteValue 镜像。
+func (g *generator) emitNativeReadValue(native, acc, ind string) {
+	switch native {
+	case "bool":
+		fmt.Fprintf(&g.buf, "%s%s = r.Bool()\n", ind, acc)
+	case "i8":
+		fmt.Fprintf(&g.buf, "%s%s = int8(r.Byte())\n", ind, acc)
+	case "u8":
+		fmt.Fprintf(&g.buf, "%s%s = r.Byte()\n", ind, acc)
+	case "i16":
+		fmt.Fprintf(&g.buf, "%s%s = r.Int16()\n", ind, acc)
+	case "u16":
+		fmt.Fprintf(&g.buf, "%s%s = r.Uint16()\n", ind, acc)
+	case "i32", "u32":
+		fmt.Fprintf(&g.buf, "%s%s = r.Int32()\n", ind, acc)
+	case "i64", "u64":
+		fmt.Fprintf(&g.buf, "%s%s = r.Int64()\n", ind, acc)
+	case "varint", "varmint":
+		fmt.Fprintf(&g.buf, "%s%s = r.VarInt()\n", ind, acc)
+	case "varlong":
+		fmt.Fprintf(&g.buf, "%s%s = r.VarLong()\n", ind, acc)
+	case "f32":
+		fmt.Fprintf(&g.buf, "%s%s = r.Float32()\n", ind, acc)
+	case "f64":
+		fmt.Fprintf(&g.buf, "%s%s = r.Float64()\n", ind, acc)
+	case "string", "pstring":
+		fmt.Fprintf(&g.buf, "%s%s = r.String(32767)\n", ind, acc)
+	case "UUID":
+		fmt.Fprintf(&g.buf, "%scopy(%s[:], r.Bytes(16))\n", ind, acc)
 	}
 }
