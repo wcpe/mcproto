@@ -25,7 +25,18 @@ func (r *Reader) Remaining() int { return len(r.buf) - r.off }
 // Offset 返回已消费字节数。
 func (r *Reader) Offset() int { return r.off }
 
+// Fail 供嵌套协议类型保存首个格式错误，后续读取不再推进偏移。
+func (r *Reader) Fail(err error) {
+	if r.err == nil {
+		r.err = err
+	}
+}
+
 func (r *Reader) take(n int) []byte {
+	if n < 0 {
+		r.Fail(ErrNegativeLength)
+		return nil
+	}
 	if r.err != nil {
 		return nil
 	}
@@ -44,6 +55,14 @@ func (r *Reader) Byte() byte {
 		return 0
 	}
 	return b[0]
+}
+
+// PeekByte 返回下一个字节但不消费；无剩余字节或已出错时返回 0。
+func (r *Reader) PeekByte() byte {
+	if r.err != nil || r.off >= len(r.buf) {
+		return 0
+	}
+	return r.buf[r.off]
 }
 
 func (r *Reader) Bool() bool { return r.Byte() != 0 }

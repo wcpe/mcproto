@@ -38,7 +38,7 @@ func WriteNetworkRoot(w *wire.Writer, v map[string]any) {
 
 // ReadNetworkRoot 读取网络形态根 compound。
 func ReadNetworkRoot(r *wire.Reader) map[string]any {
-	return readCompoundBody(r)
+	return readCompoundBody(r, 0)
 }
 
 func writeCompoundBody(w *wire.Writer, m map[string]any) {
@@ -157,7 +157,37 @@ func writePayload(w *wire.Writer, tag byte, v any) {
 	}
 }
 
-func readCompoundBody(r *wire.Reader) map[string]any {
+// ReadTagged 读取带类型的根标签，1.20.2 起只省略名称，仍保留标签类型。
+func ReadTagged(r *wire.Reader, named bool) any {
+	tag := r.Byte()
+	if tag == TagEnd {
+		return nil
+	}
+	if named {
+		_ = readString(r)
+	}
+	return readPayload(r, tag, 0)
+}
+
+// WriteTagged 写入带类型的根标签，空槽用单个结束标签。
+func WriteTagged(w *wire.Writer, v any, named bool) error {
+	if v == nil {
+		w.Byte(TagEnd)
+		return nil
+	}
+	tag, ok := tagOf(v)
+	if !ok {
+		return ErrInvalidTag
+	}
+	w.Byte(tag)
+	if named {
+		writeString(w, "")
+	}
+	writePayload(w, tag, v)
+	return nil
+}
+
+func readCompoundBody(r *wire.Reader, depth int) map[string]any {
 	out := map[string]any{}
 	for {
 		tag := r.Byte()
@@ -168,11 +198,23 @@ func readCompoundBody(r *wire.Reader) map[string]any {
 			return out
 		}
 		name := readString(r)
-		out[name] = readPayload(r, tag)
+		out[name] = readPayload(r, tag, depth+1)
 	}
 }
 
-func readPayload(r *wire.Reader, tag byte) any {
+func readPayload(r *wire.Reader, tag byte, depth int) any {
+	if depth > 512 {
+		r.Fail(ErrInvalidTag)
+		return nil
+	}
+	count := func(width int) int32 {
+		n := r.Int32()
+		if n < 0 || int(n) > r.Remaining()/width {
+			r.Fail(ErrInvalidTag)
+			return 0
+		}
+		return n
+	}
 	switch tag {
 	case TagByte:
 		return int8(r.Byte())
@@ -189,21 +231,21 @@ func readPayload(r *wire.Reader, tag byte) any {
 	case TagString:
 		return readString(r)
 	case TagByteArray:
-		n := r.Int32()
+		n := count(1)
 		out := make([]int8, n)
 		for i := range out {
 			out[i] = int8(r.Byte())
 		}
 		return out
 	case TagIntArray:
-		n := r.Int32()
+		n := count(4)
 		out := make([]int32, n)
 		for i := range out {
 			out[i] = r.Int32()
 		}
 		return out
 	case TagLongArray:
-		n := r.Int32()
+		n := count(8)
 		out := make([]int64, n)
 		for i := range out {
 			out[i] = r.Int64()
@@ -211,14 +253,18 @@ func readPayload(r *wire.Reader, tag byte) any {
 		return out
 	case TagList:
 		etag := r.Byte()
-		n := r.Int32()
-		out := make([]any, 0, n)
+		n := count(1)
+		out := make([]any, 0, min(n, 1024))
 		for i := int32(0); i < n; i++ {
-			out = append(out, readPayload(r, etag))
+			out = append(out, readPayload(r, etag, depth+1))
+			if r.Err() != nil {
+				return nil
+			}
 		}
 		return out
 	case TagCompound:
-		return readCompoundBody(r)
+		return readCompoundBody(r, depth)
 	}
+	r.Fail(ErrInvalidTag)
 	return nil
 }

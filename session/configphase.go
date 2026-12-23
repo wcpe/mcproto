@@ -19,6 +19,9 @@ func stderr() io.Writer { return os.Stderr }
 
 // ConfigHooks configuration 阶段行为挂点。
 type ConfigHooks struct {
+	// OnStart 在进入 configuration 读循环前调用，用于客户端主动发起的协商链
+	//（NeoForge 通道注册、Fabric 通道同步）。send 直发 serverbound custom_payload。
+	OnStart func(send func(channel string, payload []byte) error) error
 	// OnPayload custom_payload 回调（mod 协商通道）。返回应答体与是否应答。
 	// NeoForge 网络协商与 Fabric 通道同步都走这里。
 	// send 为协商链主动连发注入（通道注册宣告/多包应答序列）——
@@ -47,6 +50,11 @@ func TraverseConfiguration(c *Conn, reg *schema.Registry, protocol int32, hooks 
 		out.String(ch)
 		out.Write(data)
 		return c.Send(out.Bytes())
+	}
+	if hooks.OnStart != nil {
+		if err := hooks.OnStart(sendPayload); err != nil {
+			return fmt.Errorf("configuration 阶段首发协商失败: %w", err)
+		}
 	}
 	buf := make([]byte, 65536)
 	for {
@@ -127,9 +135,54 @@ func TraverseConfiguration(c *Conn, reg *schema.Registry, protocol int32, hooks 
 						return err
 					}
 				}
-			case "add_resource_pack":
+			case "resource_pack_send", "add_resource_pack":
+				// 764 的 resource_pack_send 无 UUID；765+ 的 add_resource_pack
+				// 首字段固定为 16 字节 UUID，应答必须原样带回。
+				var uuid [16]byte
+				if protocol >= 765 {
+					rawUUID := r.Bytes(16)
+					if r.Err() != nil {
+						return fmt.Errorf("资源包 UUID 缺失: %w", r.Err())
+					}
+					if len(rawUUID) != 16 {
+						return fmt.Errorf("资源包 UUID 长度 %d", len(rawUUID))
+					}
+					copy(uuid[:], rawUUID)
+				}
 				// 最小礼貌应答：accepted+successfully loaded，避免卡在资源包等待
-				if err := answerResourcePack(c, reg); err != nil {
+				if err := answerResourcePack(c, reg, protocol, uuid); err != nil {
+					return err
+				}
+			case "cookie_request":
+				// 766+ 常见配置查询：无 cookie 存储时回空值 option=false。
+				cookie := r.String(32767)
+				if r.Err() != nil || r.Remaining() != 0 {
+					return fmt.Errorf("configuration cookie_request 载荷无效")
+				}
+				respID, ok := reg.PacketID("configuration", "toServer", "cookie_response")
+				if !ok {
+					return fmt.Errorf("协议 %d 缺 configuration cookie_response", protocol)
+				}
+				w := wire.NewWriterCap(len(cookie) + 8)
+				w.VarInt(respID)
+				w.String(cookie)
+				w.Bool(false)
+				if err := c.Send(w.Bytes()); err != nil {
+					return err
+				}
+			case "code_of_conduct":
+				// 773+ 服务器下发行为准则，客户端确认后才能继续配置握手。
+				_ = r.String(32767)
+				if r.Err() != nil || r.Remaining() != 0 {
+					return fmt.Errorf("configuration code_of_conduct 载荷无效")
+				}
+				ackID, ok := reg.PacketID("configuration", "toServer", "accept_code_of_conduct")
+				if !ok {
+					return fmt.Errorf("协议 %d 缺 configuration accept_code_of_conduct", protocol)
+				}
+				ack := wire.NewWriterCap(8)
+				ack.VarInt(ackID)
+				if err := c.Send(ack.Bytes()); err != nil {
 					return err
 				}
 			case "disconnect":
@@ -157,15 +210,19 @@ func echoConfigurationKeepAlive(c *Conn, reg *schema.Registry, _ int32, payload 
 }
 
 // answerResourcePack 资源包最小应答（accepted → successfully loaded）。
-func answerResourcePack(c *Conn, reg *schema.Registry) error {
+// 765+ 的 serverbound 包要求先回 16 字节资源包 UUID。
+func answerResourcePack(c *Conn, reg *schema.Registry, protocol int32, uuid [16]byte) error {
 	id, ok := reg.PacketID("configuration", "toServer", "resource_pack_receive")
 	if !ok {
 		return nil
 	}
 	// 状态枚举：3=accepted 0=successfully loaded（wiki.vg 语义）
 	for _, status := range []int32{3, 0} {
-		w := wire.NewWriterCap(8)
+		w := wire.NewWriterCap(24)
 		w.VarInt(id)
+		if protocol >= 765 {
+			w.Write(uuid[:])
+		}
 		w.VarInt(status)
 		if err := c.Send(w.Bytes()); err != nil {
 			return err

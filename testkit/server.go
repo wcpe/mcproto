@@ -18,6 +18,12 @@ type MockServer struct {
 	NoisePerSec int
 	// Forge 模拟 FML3 握手：登录态发 S2CModList 并验证客户端应答。
 	Forge bool
+	// OnlineMode 模拟正版验证：RSA 加密请求、校验应答、AES/CFB8 密文。
+	// 协议布局按 763 钉版（无 shouldAuthenticate 字段）。
+	OnlineMode bool
+	// OnSessionJoin 客户端完成 session join 时回调 serverId 哈希
+	// （假服务器在此替代 Mojang session server 的角色）。
+	OnSessionJoin func(serverHash string)
 	// OnForgeValidation FML 验证结果回调。
 	OnForgeValidation func(conn net.Conn, pass bool, detail string)
 	// ModContent 模拟 mock mod 内容流量：play 态向客户端发
@@ -36,6 +42,8 @@ type MockServer struct {
 	forgeFail   atomic.Int64
 	modPass     atomic.Int64
 	modFail     atomic.Int64
+	encryptionPass atomic.Int64
+	encryptionFail atomic.Int64
 	connections atomic.Int64
 }
 
@@ -89,6 +97,13 @@ func (s *MockServer) handle(c net.Conn) {
 	}
 	if _, err := readFrame(c); err != nil { // login start
 		return
+	}
+	if s.OnlineMode {
+		encrypted := s.doEncryption(c)
+		if encrypted == nil {
+			return
+		}
+		c = encrypted
 	}
 	if s.Forge {
 		if !s.doForgeHandshake(c) {

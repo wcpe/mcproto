@@ -3,6 +3,8 @@ package schema
 import (
 	"encoding/json"
 	"fmt"
+	"strconv"
+	"strings"
 )
 
 // Type 是 schema 类型代数的统一表示：
@@ -82,6 +84,8 @@ type BitEntry struct {
 type Mapper struct {
 	Type     Type
 	Mappings map[string]string // hex/数字 -> 语义名
+	byValue  map[int32]string
+	byName   map[string]int32
 }
 
 func (*Mapper) typeNode() {}
@@ -164,12 +168,12 @@ func (*ErrorOr) typeNode() {}
 
 // File 一份 protocol.json 的反序列化形态。
 type File struct {
-	Types       map[string]json.RawMessage `json:"types"`
-	Handshaking *StateTypes                `json:"handshaking"`
-	Status      *StateTypes                `json:"status"`
-	Login         *StateTypes              `json:"login"`
-	Configuration *StateTypes              `json:"configuration"`
-	Play          *StateTypes              `json:"play"`
+	Types         map[string]json.RawMessage `json:"types"`
+	Handshaking   *StateTypes                `json:"handshaking"`
+	Status        *StateTypes                `json:"status"`
+	Login         *StateTypes                `json:"login"`
+	Configuration *StateTypes                `json:"configuration"`
+	Play          *StateTypes                `json:"play"`
 }
 
 // StateTypes 单状态的包定义。
@@ -342,7 +346,9 @@ func ParseType(raw json.RawMessage) (Type, error) {
 		if err != nil {
 			return nil, err
 		}
-		return &Mapper{Type: t, Mappings: m.Mappings}, nil
+		out := &Mapper{Type: t, Mappings: m.Mappings}
+		buildMapperIndex(out)
+		return out, nil
 	case "count":
 		var cn struct {
 			Type     json.RawMessage `json:"type"`
@@ -452,6 +458,7 @@ func ParseType(raw json.RawMessage) (Type, error) {
 	case "bitflags":
 		var bf struct {
 			Type     json.RawMessage `json:"type"`
+			Flags    json.RawMessage `json:"flags"`
 			Mappings json.RawMessage `json:"mappings"`
 		}
 		if err := json.Unmarshal(args, &bf); err != nil {
@@ -465,8 +472,23 @@ func ParseType(raw json.RawMessage) (Type, error) {
 			}
 			out.Type = t
 		}
-		// mappings 形态版本差异大，宽松保留原始 JSON 由解释层处置
-		_ = bf.Mappings
+		// minecraft-data 1.21.x 主要用 flags 数组表示位序；旧数据或
+		// 自定义 schema 可能改用 mappings 对象，这里两种形态都归一成
+		// flag 名 -> 位下标。
+		if len(bf.Flags) > 0 && string(bf.Flags) != "null" {
+			var flags []string
+			if err := json.Unmarshal(bf.Flags, &flags); err != nil {
+				return nil, fmt.Errorf("bitflags flags 非字符串数组: %w", err)
+			}
+			for i, flag := range flags {
+				out.Mappings[flag] = i
+			}
+		}
+		if len(bf.Mappings) > 0 && string(bf.Mappings) != "null" {
+			if err := parseBitflagsMappings(bf.Mappings, out.Mappings); err != nil {
+				return nil, err
+			}
+		}
 		return out, nil
 	default:
 		// 参数化类型应用兜底：tag 本身是类型名（如 particleData），
@@ -477,4 +499,46 @@ func ParseType(raw json.RawMessage) (Type, error) {
 		}
 		return nil, fmt.Errorf("未知构造子: %s", tag)
 	}
+}
+
+// parseBitflagsMappings 兼容三种历史 mappings 形态：
+//   - {"flag":0} 名 -> 位下标
+//   - {"0":"flag"} 位下标/十六进制 -> 名
+//   - ["flag0","flag1"] 数组位序
+func parseBitflagsMappings(raw json.RawMessage, dst map[string]int) error {
+	var byName map[string]int
+	if err := json.Unmarshal(raw, &byName); err == nil {
+		for name, bit := range byName {
+			if bit < 0 {
+				return fmt.Errorf("bitflags 位下标不能为负: %s", name)
+			}
+			dst[name] = bit
+		}
+		return nil
+	}
+	var byBit map[string]string
+	if err := json.Unmarshal(raw, &byBit); err == nil {
+		for key, name := range byBit {
+			var bit int64
+			var err error
+			if strings.HasPrefix(strings.ToLower(key), "0x") {
+				bit, err = strconv.ParseInt(key, 0, 32)
+			} else {
+				bit, err = strconv.ParseInt(key, 10, 32)
+			}
+			if err != nil || bit < 0 {
+				return fmt.Errorf("bitflags mappings 键 %q 不是有效位下标", key)
+			}
+			dst[name] = int(bit)
+		}
+		return nil
+	}
+	var list []string
+	if err := json.Unmarshal(raw, &list); err == nil {
+		for i, name := range list {
+			dst[name] = i
+		}
+		return nil
+	}
+	return fmt.Errorf("无法识别 bitflags mappings 形态: %.80s", raw)
 }

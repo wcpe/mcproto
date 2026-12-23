@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"testing"
 
+	"github.com/wcpe/mcproto/data"
 	"github.com/wcpe/mcproto/internal/wire"
 )
 
@@ -131,12 +132,135 @@ func TestBitfieldRoundtrip(t *testing.T) {
 	}
 }
 
+func TestBitflagsParseAndWrite(t *testing.T) {
+	reg := regWith(t, map[string]string{})
+	ty := mustParse(t, `["bitflags",{"type":"u8","flags":["onGround","hasHorizontalCollision"]}]`)
+	bf := ty.(*Bitflags)
+	if bf.Mappings["onGround"] != 0 || bf.Mappings["hasHorizontalCollision"] != 1 {
+		t.Fatalf("flags 位序未解析: %v", bf.Mappings)
+	}
+	w := wire.NewWriterCap(8)
+	if err := Write(reg, ty, map[string]any{"onGround": true, "hasHorizontalCollision": true}, w, nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(w.Bytes()) != 1 || w.Bytes()[0] != 3 {
+		t.Errorf("语义 map 编码 = %x，期望 03", w.Bytes())
+	}
+	w = wire.NewWriterCap(8)
+	if err := Write(reg, ty, map[string]bool{"hasHorizontalCollision": true}, w, nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(w.Bytes()) != 1 || w.Bytes()[0] != 2 {
+		t.Errorf("map[string]bool 编码 = %x，期望 02", w.Bytes())
+	}
+	// 历史 mappings 形态：名 -> 位下标与十六进制位 -> 名都要归一。
+	nameToBit := mustParse(t, `["bitflags",{"type":"u8","mappings":{"a":0,"b":2}}]`).(*Bitflags)
+	if nameToBit.Mappings["b"] != 2 {
+		t.Errorf("mappings name->bit 解析错误: %v", nameToBit.Mappings)
+	}
+	bitToName := mustParse(t, `["bitflags",{"type":"u8","mappings":{"0x00":"a","0x02":"b"}}]`).(*Bitflags)
+	if bitToName.Mappings["b"] != 2 {
+		t.Errorf("mappings hex->name 解析错误: %v", bitToName.Mappings)
+	}
+}
+
+func TestNestedBitfieldSwitches(t *testing.T) {
+	raw, err := data.Protos.ReadFile("protos/763.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg, err := LoadFile(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ty, ok := reg.Lookup("command_node")
+	if !ok {
+		t.Fatal("command_node 未注册")
+	}
+	// flags: has_redirect_node=1, command_node_type=1；children=0；
+	// redirectNode=5；extraNodeData={name:"root"}；无 suggestionType。
+	wireBytes := []byte{0x09, 0x00, 0x05, 0x04, 'r', 'o', 'o', 't'}
+	r := wire.NewReader(wireBytes)
+	vals, err := Read(reg, ty, r, nil)
+	if err != nil || r.Remaining() != 0 {
+		t.Fatalf("command_node 解码失败: %v rem=%d", err, r.Remaining())
+	}
+	m := vals.(map[string]any)
+	flags := m["flags"].(map[string]any)
+	if flags["has_redirect_node"] != uint64(1) || flags["command_node_type"] != uint64(1) {
+		t.Errorf("flags = %v", flags)
+	}
+	if m["redirectNode"] != int32(5) {
+		t.Errorf("redirectNode = %v", m["redirectNode"])
+	}
+	extra, _ := m["extraNodeData"].(map[string]any)
+	if extra["name"] != "root" || m["suggestionType"] != nil {
+		t.Errorf("extraNodeData = %v suggestionType=%v", m["extraNodeData"], m["suggestionType"])
+	}
+}
+
 func TestMapperRoundtrip(t *testing.T) {
 	ty := mustParse(t, `["mapper",{"type":"varint","mappings":{"0x00":"zombie","0x02":"skeleton"}}]`)
 	reg := regWith(t, map[string]string{})
 	out := roundtrip(t, reg, ty, "zombie")
 	if out != "zombie" {
 		t.Errorf("mapper 语义名往返: %v", out)
+	}
+}
+
+func TestMapperRejectsUnknownSemanticString(t *testing.T) {
+	ty := mustParse(t, `["mapper",{"type":"varint","mappings":{"0x00":"zombie","0x02":"skeleton"}}]`)
+	reg := regWith(t, map[string]string{})
+	w := wire.NewWriterCap(8)
+	if err := Write(reg, ty, "creeper", w, nil); err == nil {
+		t.Fatal("未知语义名应报错而非静默写 0")
+	}
+	if len(w.Bytes()) != 0 {
+		t.Errorf("失败写入不应产生字节: %x", w.Bytes())
+	}
+	// 原始数值仍允许透传，并可按 schema 读回对应语义名。
+	w = wire.NewWriterCap(8)
+	if err := Write(reg, ty, int32(2), w, nil); err != nil {
+		t.Fatalf("原始数值写入失败: %v", err)
+	}
+	out, err := Read(reg, ty, wire.NewReader(w.Bytes()), nil)
+	if err != nil {
+		t.Fatalf("原始数值读回失败: %v", err)
+	}
+	if out != "skeleton" {
+		t.Errorf("原始数值 2 读回 %v，期望 skeleton", out)
+	}
+}
+
+func TestMapperKeyFormats(t *testing.T) {
+	ty := mustParse(t, `["mapper",{"type":"varint","mappings":{"0x10":"hex16","10":"dec10","12":"dec12"}}]`)
+	reg := regWith(t, map[string]string{})
+	for _, tc := range []struct {
+		name  string
+		raw   int32
+		value string
+	}{
+		{"解密十进制 10", 10, "dec10"},
+		{"解密十进制 12", 12, "dec12"},
+		{"解密十六进制 0x10", 16, "hex16"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := wire.NewWriterCap(8)
+			if err := Write(reg, ty, tc.value, w, nil); err != nil {
+				t.Fatalf("写入 %s 失败: %v", tc.value, err)
+			}
+			out, err := Read(reg, ty, wire.NewReader(w.Bytes()), nil)
+			if err != nil {
+				t.Fatalf("读取失败: %v", err)
+			}
+			if out != tc.value {
+				t.Errorf("往返得到 %v，期望 %s", out, tc.value)
+			}
+			rawReader := wire.NewReader(w.Bytes())
+			if got := rawReader.VarInt(); got != tc.raw {
+				t.Errorf("底层编码 %d，期望 %d", got, tc.raw)
+			}
+		})
 	}
 }
 
@@ -170,6 +294,9 @@ func TestMetadataLoopRoundtrip(t *testing.T) {
 	if err := Write(reg, ty, v, w, nil); err != nil {
 		t.Fatal(err)
 	}
+	if got := w.Bytes(); !bytes.Equal(got, []byte{1, 2, 3, 255}) {
+		t.Errorf("元数据循环字节 %x, 期望 010203ff", got)
+	}
 	out, err := Read(reg, ty, wire.NewReader(w.Bytes()), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -177,6 +304,41 @@ func TestMetadataLoopRoundtrip(t *testing.T) {
 	arr := out.([]any)
 	if len(arr) != 3 {
 		t.Errorf("metadata loop 长度 %d, 期望 3", len(arr))
+	}
+}
+
+func TestMetadataLoopContainerSentinel(t *testing.T) {
+	ty := mustParse(t, `["entityMetadataLoop",{"endVal":255,"type":["container",[{"name":"key","type":"u8"},{"name":"value","type":"i8"}]]}]`)
+	reg := regWith(t, map[string]string{})
+	v := []any{
+		map[string]any{"key": uint8(7), "value": int8(1)},
+		map[string]any{"key": uint8(9), "value": int8(-2)},
+	}
+	w := wire.NewWriterCap(16)
+	if err := Write(reg, ty, v, w, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.Bytes(); !bytes.Equal(got, []byte{7, 1, 9, 254, 255}) {
+		t.Fatalf("容器元数据循环字节 %x, 期望 070109feff", got)
+	}
+	out, err := Read(reg, ty, wire.NewReader(w.Bytes()), nil)
+	if err != nil {
+		t.Fatalf("容器元数据循环读取失败: %v", err)
+	}
+	arr := out.([]any)
+	if len(arr) != 2 {
+		t.Fatalf("容器元数据循环长度 %d, 期望 2", len(arr))
+	}
+	if first := arr[0].(map[string]any); first["key"] != uint8(7) || first["value"] != int8(1) {
+		t.Errorf("首条元数据错误: %#v", first)
+	}
+}
+
+func TestMetadataLoopRequiresSentinel(t *testing.T) {
+	ty := mustParse(t, `["entityMetadataLoop",{"endVal":255,"type":["container",[{"name":"key","type":"u8"},{"name":"value","type":"i8"}]]}]`)
+	reg := regWith(t, map[string]string{})
+	if _, err := Read(reg, ty, wire.NewReader([]byte{7, 1}), nil); err == nil {
+		t.Fatal("缺少哨兵应返回 underflow 错误")
 	}
 }
 

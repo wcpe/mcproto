@@ -3,6 +3,7 @@ package session
 import (
 	"bytes"
 	"encoding/binary"
+	"fmt"
 	"net"
 	"testing"
 	"time"
@@ -178,6 +179,159 @@ func TestEncryptionRequestError(t *testing.T) {
 	})
 	if err == nil || !bytes.Contains([]byte(err.Error()), []byte("正版验证")) {
 		t.Errorf("期望正版验证报错, 得到 %v", err)
+	}
+}
+
+func readNextClientFrame(c net.Conn, dec *wire.FrameDecoder) ([]byte, error) {
+	buf := make([]byte, 4096)
+	for {
+		n, err := c.Read(buf)
+		if err != nil {
+			return nil, err
+		}
+		frames, err := dec.Feed(buf[:n])
+		if err != nil {
+			return nil, err
+		}
+		if len(frames) > 0 {
+			return frames[0], nil
+		}
+	}
+}
+
+func writeLoginSuccess(c net.Conn, protocol int32, username string, uuid [16]byte) {
+	p := wire.NewWriterCap(128)
+	p.VarInt(cbLoginSuccess)
+	p.Write(uuid[:])
+	p.String(username)
+	p.VarInt(2)
+	p.String("textures")
+	p.String("value1")
+	p.Bool(true)
+	p.String("sig1")
+	p.String("extra")
+	p.String("value2")
+	p.Bool(false)
+	if protocol >= 766 && protocol <= 767 {
+		p.Bool(true)
+	}
+	writeRawFrame(c, p.Bytes())
+}
+
+func TestLoginSuccessParsesServerFields(t *testing.T) {
+	for _, proto := range []int32{763, 764, 766, 767, 768, 774} {
+		t.Run(fmt.Sprint(proto), func(t *testing.T) {
+			uuid := [16]byte{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}
+			serverDone := make(chan struct{})
+			addr, stop := fakeLoginServer(t, func(c net.Conn, _ *wire.Reader, frames [][]byte) {
+				defer c.Close()
+				defer close(serverDone)
+				_ = c.SetReadDeadline(time.Now().Add(2 * time.Second))
+				writeLoginSuccess(c, proto, "ServerName", uuid)
+				if proto >= 764 {
+					dec := wire.NewFrameDecoder(-1)
+					frame, err := readNextClientFrame(c, dec)
+					if err != nil || !bytes.Equal(frame, []byte{sbLoginAcknowledged}) {
+						t.Errorf("%d ack=%x err=%v", proto, frame, err)
+					}
+				}
+			})
+			defer stop()
+			c, err := Dial(addr, 2*time.Second, 16)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer c.Close()
+			res, err := PerformHandshakeAndLogin(c, LoginRequest{ProtocolVersion: proto, Address: "localhost", Port: 25565, Username: "RequestName"})
+			if err != nil {
+				t.Fatalf("登录失败: %v", err)
+			}
+			select {
+			case <-serverDone:
+			case <-time.After(3 * time.Second):
+				t.Fatal("等待服务端读取 login_acknowledged 超时")
+			}
+			if res.Username != "ServerName" || res.UUID != uuid {
+				t.Errorf("%d 返回 %+v，期望 ServerName %x", proto, res, uuid)
+			}
+		})
+	}
+}
+
+func TestLoginCookieRequestResponse(t *testing.T) {
+	for _, proto := range []int32{766, 768, 774} {
+		t.Run(fmt.Sprint(proto), func(t *testing.T) {
+			uuid := [16]byte{9, 8, 7}
+			serverDone := make(chan struct{})
+			addr, stop := fakeLoginServer(t, func(c net.Conn, _ *wire.Reader, frames [][]byte) {
+				defer c.Close()
+				defer close(serverDone)
+				_ = c.SetReadDeadline(time.Now().Add(2 * time.Second))
+				req := wire.NewWriterCap(32)
+				req.VarInt(cbLoginCookieRequest)
+				req.String("session-cookie")
+				writeRawFrame(c, req.Bytes())
+				dec := wire.NewFrameDecoder(-1)
+				frame, err := readNextClientFrame(c, dec)
+				if err != nil {
+					t.Errorf("读 cookie_response 失败: %v", err)
+					return
+				}
+				r := wire.NewReader(frame)
+				if r.VarInt() != sbLoginCookieResponse || r.String(64) != "session-cookie" || r.Bool() || r.Remaining() != 0 {
+					t.Errorf("cookie_response = %x", frame)
+					return
+				}
+				writeLoginSuccess(c, proto, "CookieOK", uuid)
+				ack, err := readNextClientFrame(c, dec)
+				if err != nil || !bytes.Equal(ack, []byte{sbLoginAcknowledged}) {
+					t.Errorf("ack = %x err=%v", ack, err)
+				}
+			})
+			defer stop()
+			c, err := Dial(addr, 2*time.Second, 16)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer c.Close()
+			res, err := PerformHandshakeAndLogin(c, LoginRequest{ProtocolVersion: proto, Address: "localhost", Port: 25565, Username: "RequestName"})
+			if err != nil || res.Username != "CookieOK" || res.UUID != uuid {
+				t.Fatalf("登录返回 %+v err=%v", res, err)
+			}
+			select {
+			case <-serverDone:
+			case <-time.After(3 * time.Second):
+				t.Fatal("等待服务端完成 cookie/ack 流程超时")
+			}
+		})
+	}
+}
+
+func TestReadLoginSuccessRejectsMalformed(t *testing.T) {
+	valid := func(proto int32) []byte {
+		w := wire.NewWriterCap(128)
+		w.Write(make([]byte, 16))
+		w.String("name")
+		w.VarInt(1)
+		w.String("textures")
+		w.String("value")
+		w.Bool(false)
+		if proto >= 766 && proto <= 767 {
+			w.Bool(false)
+		}
+		return w.Bytes()
+	}
+	if out, err := readLoginSuccess(wire.NewReader(valid(763)), 763); err != nil || out.Username != "name" {
+		t.Fatalf("合法 763 失败: %+v %v", out, err)
+	}
+	if _, err := readLoginSuccess(wire.NewReader(append(valid(763), 0)), 763); err == nil {
+		t.Fatal("尾部多余字节应被拒绝")
+	}
+	if _, err := readLoginSuccess(wire.NewReader(valid(766)[:len(valid(766))-1]), 766); err == nil {
+		t.Fatal("766 缺 strictErrorHandling 应被拒绝")
+	}
+	if _, err := readLoginSuccess(wire.NewReader(append(valid(768), 0)), 768); err == nil {
+		t.Fatal("768 额外 strictErrorHandling 应被拒绝")
 	}
 }
 

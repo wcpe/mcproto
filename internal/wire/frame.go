@@ -74,6 +74,18 @@ func NewFrameDecoder(threshold int) *FrameDecoder {
 // 仅在下次 Feed 前有效——消费方立即处理不得留存；需要留存必须自行拷贝。
 // 压缩帧的解压载荷另分配，无此限制。
 func (d *FrameDecoder) Feed(data []byte) ([][]byte, error) {
+	return d.feed(data, false)
+}
+
+// FeedOne 在登录协商期间只解一帧，后面的字节可能已经切换压缩格式。
+func (d *FrameDecoder) FeedOne(data []byte) ([][]byte, error) {
+	return d.feed(data, true)
+}
+
+// Pending 返回下一帧尚未消费的字节数。
+func (d *FrameDecoder) Pending() int { return len(d.pending) - d.consumeOff }
+
+func (d *FrameDecoder) feed(data []byte, one bool) ([][]byte, error) {
 	// 压缩在本轮开头：上轮产出帧的消费窗口（至上轮 Feed 返回后）已结束，
 	// 此时覆写才安全——这是零拷贝契约的实现关键
 	if d.consumeOff > 0 {
@@ -110,6 +122,9 @@ func (d *FrameDecoder) Feed(data []byte) ([][]byte, error) {
 		}
 		d.frames = append(d.frames, payload)
 		off += nlen + int(bodyLen)
+		if one {
+			break
+		}
 	}
 	// 已消费前缀仅记录偏移，物理搬移延至下轮开头（消费窗口保护）
 	d.consumeOff = off
@@ -134,12 +149,15 @@ func (d *FrameDecoder) decodeBody(body []byte) ([]byte, error) {
 		// 压缩态但未压缩的小包：同为零拷贝子切片
 		return rest, nil
 	}
+	if dataLen < 0 || dataLen > 8<<20 {
+		return nil, ErrDecompressedLengthMismatch
+	}
 	zr, err := zlib.NewReader(bytes.NewReader(rest))
 	if err != nil {
 		return nil, err
 	}
 	defer zr.Close()
-	out, err := io.ReadAll(zr)
+	out, err := io.ReadAll(io.LimitReader(zr, int64(dataLen)+1))
 	if err != nil {
 		return nil, err
 	}

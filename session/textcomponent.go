@@ -15,11 +15,24 @@ import (
 // 765+ 消费剩余全部字节作 NBT；765 前读 varint 字符串。
 func readReasonText(protocol int32, r *wire.Reader) string {
 	if protocol >= 765 {
-		v := nbt.ReadNetworkRoot(r)
-		if v == nil {
+		raw := r.Rest()
+		typed := wire.NewReader(raw)
+		v := nbt.ReadTagged(typed, false)
+		if typed.Err() == nil && typed.Remaining() == 0 {
+			switch value := v.(type) {
+			case string:
+				return value
+			case map[string]any:
+				return flattenTextComponent(value)
+			}
+		}
+		// 兼容旧代理和既有测试桩直接传入的 compound 内容，须完整消费才认可。
+		legacy := wire.NewReader(raw)
+		body := nbt.ReadNetworkRoot(legacy)
+		if legacy.Err() != nil || legacy.Remaining() != 0 {
 			return ""
 		}
-		return flattenTextComponent(v)
+		return flattenTextComponent(body)
 	}
 	return r.String(262144)
 }
