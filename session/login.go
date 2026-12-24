@@ -11,9 +11,9 @@ import (
 // 包 ID 以 763(1.20.1) 为基线；多版本差分在 version 包收敛后逐版本注册，
 // 这里只关心流程骨架——握手、登录开始、压缩协商、登录成功、进入 play。
 //
-// 正版验证/加密（encryption request/response、Yggdrasil session server）
-// 不在本实现范围：接口已留挂点（OnlineModeAuthenticator），实现标记 TODO。
-// 压测场景全部离线服，加密握手目前是死重；但协议结构上必须留出门。
+// 正版验证/加密（encryption request/response、session server join、
+// AES/CFB8 流加密）由 OnlineModeAuthenticator 挂点驱动；离线压测不配置，
+// 收到加密请求即明确报错。加密本身在 Conn 层完成（见 conn.go）。
 
 // LoginRequest 描述一次进服请求。
 type LoginRequest struct {
@@ -28,16 +28,8 @@ type LoginRequest struct {
 	// AddressSuffix 握手地址后缀（如 "\x00FML3\x00" mod 客户端身份标记）。
 	// 空串为纯 vanilla 身份。
 	AddressSuffix string
-	// TODO(在线模式): 正版验证时由 OnlineModeAuthenticator 提供
-	// Mojang session token / serverId hash 应答材料。
-}
-
-// OnlineModeAuthenticator 正版验证挂点。
-// TODO(在线模式): 实现 encryption request 应答（shared secret 生成、
-// serverId hash、session server join）与 AES/CFB8 流加密包装。
-type OnlineModeAuthenticator interface {
-	// HandleEncryptionRequest 应答加密请求；离线实现返回错误。
-	HandleEncryptionRequest(serverID string, publicKey, verifyToken []byte) error
+	// OnlineMode 正版验证挂点；nil 表示离线（收到加密请求即报错）。
+	OnlineMode OnlineModeAuthenticator
 }
 
 // login 阶段 clientbound 包 ID（763 基线）。
@@ -47,6 +39,10 @@ const (
 	cbLoginSuccess        = 0x02
 	cbLoginSetCompression = 0x03
 	cbLoginPluginRequest  = 0x04
+	cbLoginCookieRequest  = 0x05
+	sbLoginPluginResponse = 0x02
+	sbLoginAcknowledged   = 0x03
+	sbLoginCookieResponse = 0x04
 )
 
 var ErrLoginDisconnected = errors.New("服务器在登录阶段断开连接")
@@ -96,23 +92,30 @@ func PerformHandshakeAndLogin(c *Conn, req LoginRequest) (*LoginResult, error) {
 	// 3. 登录应答循环：直到 login success 或 disconnect
 	buf := make([]byte, 8192)
 	for {
-		frames, err := c.ReadPayload(buf)
+		frames, err := c.readFrames(buf, true)
 		if err != nil {
 			return nil, fmt.Errorf("登录阶段读取失败: %w", err)
 		}
-		for fi, frame := range frames {
+		for _, frame := range frames {
 			r := wire.NewReader(frame)
 			id := r.VarInt()
+			if r.Err() != nil {
+				return nil, r.Err()
+			}
 			switch id {
 			case cbLoginDisconnect:
-				reason := readReasonText(req.ProtocolVersion, r)
+				// 登录态断开原因在新协议仍是 JSON 字符串，配置态与游玩态才使用网络 NBT。
+				reason := r.String(262144)
 				return nil, fmt.Errorf("%w: %s", ErrLoginDisconnected, reason)
 			case cbLoginEncryptionReq:
-				// TODO(在线模式): 离线实现不应收到此包；收到说明服务器
-				// 开了正版验证，明确报错而不是挂死。
-				return nil, errors.New("服务器要求正版验证（online-mode），当前仅支持离线模式")
+				if err := handleEncryptionRequest(c, r, req); err != nil {
+					return nil, err
+				}
 			case cbLoginSetCompression:
 				threshold := r.VarInt()
+				if r.Err() != nil {
+					return nil, r.Err()
+				}
 				c.SetCompression(int(threshold))
 			case cbLoginPluginRequest:
 				msgID := r.VarInt()
@@ -124,7 +127,7 @@ func PerformHandshakeAndLogin(c *Conn, req LoginRequest) (*LoginResult, error) {
 					respData, understood = req.LoginPluginHandler(msgID, channel, data)
 				}
 				resp := wire.NewWriterCap(len(respData) + 16)
-				resp.VarInt(0x02) // login plugin response
+				resp.VarInt(sbLoginPluginResponse)
 				resp.VarInt(msgID)
 				resp.Bool(understood)
 				if understood {
@@ -133,20 +136,33 @@ func PerformHandshakeAndLogin(c *Conn, req LoginRequest) (*LoginResult, error) {
 				if err := c.Send(resp.Bytes()); err != nil {
 					return nil, err
 				}
+			case cbLoginCookieRequest:
+				if req.ProtocolVersion < 766 {
+					return nil, fmt.Errorf("协议 %d 不支持登录 cookie_request", req.ProtocolVersion)
+				}
+				cookie := r.String(32767)
+				if r.Err() != nil || r.Remaining() != 0 {
+					return nil, fmt.Errorf("登录 cookie_request 载荷无效")
+				}
+				resp := wire.NewWriterCap(len(cookie) + 8)
+				resp.VarInt(sbLoginCookieResponse)
+				resp.String(cookie)
+				resp.Bool(false)
+				if err := c.Send(resp.Bytes()); err != nil {
+					return nil, err
+				}
 			case cbLoginSuccess:
 				// 同批后续帧是 play/configuration 态流量——回吐防吞
 				//（服务器常把 login success 与首批数据同段 flush）。
-				c.PushbackFrames(frames[fi+1:])
-				res := &LoginResult{Username: req.Username}
-				uuidBytes := r.Bytes(16)
-				if len(uuidBytes) == 16 {
-					copy(res.UUID[:], uuidBytes)
+				res, err := readLoginSuccess(r, req.ProtocolVersion)
+				if err != nil {
+					return nil, err
 				}
 				if req.ProtocolVersion >= 764 {
 					// 764+（1.20.2+）须回 login acknowledged（serverbound 0x03 空体）
 					// 服务器才切入 configuration 阶段——缺它则双方互等死锁。
 					ack := wire.NewWriterCap(4)
-					ack.VarInt(0x03)
+					ack.VarInt(sbLoginAcknowledged)
 					if err := c.Send(ack.Bytes()); err != nil {
 						return nil, fmt.Errorf("发送 login acknowledged 失败: %w", err)
 					}
@@ -158,4 +174,90 @@ func PerformHandshakeAndLogin(c *Conn, req LoginRequest) (*LoginResult, error) {
 			}
 		}
 	}
+}
+
+// handleEncryptionRequest 应答服务器加密请求并切换连接为密文。
+// 包布局：serverId + 公钥 + verifyToken；766+（1.20.5）追加
+// shouldAuthenticate 布尔。应答恒为 加密共享密钥 + verifyToken
+// （shouldAuthenticate 为假时原版发明文 token，见 ServerboundKeyPacket）。
+func handleEncryptionRequest(c *Conn, r *wire.Reader, req LoginRequest) error {
+	serverID := r.String(20)
+	publicKey := r.VarBytes()
+	verifyToken := r.VarBytes()
+	shouldAuthenticate := true
+	if req.ProtocolVersion >= 766 {
+		shouldAuthenticate = r.Bool()
+	}
+	if r.Err() != nil || r.Remaining() != 0 {
+		return fmt.Errorf("登录 encryption_request 载荷无效")
+	}
+	if req.OnlineMode == nil {
+		return errors.New("服务器要求正版验证（online-mode），当前未配置正版验证器")
+	}
+	publicKeyRSA, err := parseLoginPublicKey(publicKey)
+	if err != nil {
+		return err
+	}
+	secret, err := generateSharedSecret()
+	if err != nil {
+		return err
+	}
+	if shouldAuthenticate {
+		serverHash := minecraftServerHash(serverID, secret, publicKey)
+		if err := req.OnlineMode.JoinServer(serverHash); err != nil {
+			return fmt.Errorf("session server 验证失败: %w", err)
+		}
+	}
+	encryptedSecret, err := rsaEncryptPKCS1v15(publicKeyRSA, secret)
+	if err != nil {
+		return err
+	}
+	tokenPart := verifyToken
+	if shouldAuthenticate {
+		if tokenPart, err = rsaEncryptPKCS1v15(publicKeyRSA, verifyToken); err != nil {
+			return err
+		}
+	}
+	resp := wire.NewWriterCap(len(encryptedSecret) + len(tokenPart) + 16)
+	resp.VarInt(0x01) // serverbound encryption_begin
+	resp.VarBytes(encryptedSecret)
+	resp.VarBytes(tokenPart)
+	return c.SendEncryptionResponse(resp.Bytes(), secret)
+}
+
+func readLoginSuccess(r *wire.Reader, protocol int32) (*LoginResult, error) {
+	res := &LoginResult{}
+	uuidBytes := r.Bytes(16)
+	if r.Err() != nil {
+		return nil, fmt.Errorf("login success UUID 无效: %w", r.Err())
+	}
+	if len(uuidBytes) != 16 {
+		return nil, fmt.Errorf("login success UUID 长度 %d", len(uuidBytes))
+	}
+	copy(res.UUID[:], uuidBytes)
+	res.Username = r.String(32767)
+	count := r.VarInt()
+	if r.Err() != nil {
+		return nil, r.Err()
+	}
+	if count < 0 || int(count) > r.Remaining()/3 {
+		return nil, fmt.Errorf("login success 属性数无效: %d", count)
+	}
+	for i := int32(0); i < count; i++ {
+		_ = r.String(32767)
+		_ = r.String(32767)
+		if r.Bool() {
+			_ = r.String(32767)
+		}
+	}
+	if protocol >= 766 && protocol <= 767 {
+		_ = r.Bool()
+	}
+	if r.Err() != nil {
+		return nil, r.Err()
+	}
+	if r.Remaining() != 0 {
+		return nil, fmt.Errorf("login success 多余 %d 字节", r.Remaining())
+	}
+	return res, nil
 }

@@ -15,9 +15,12 @@ import (
 // 静态生成码替换解释器为逐包渐进优化路径，语义不变。
 type VersionedConn struct {
 	*Conn
-	Reg        *schema.Registry
-	Protocol   int32
-	OnTeleport func(x, y, z float64)
+	Reg      *schema.Registry
+	Protocol int32
+	// OnCorrection 接管原版传送校正，调用方在同一移动锁内解析相对位置并调用 ConfirmPosition。
+	// 未设置时保留 OnTeleport 的原始坐标通知与自动确认。
+	OnCorrection func(PositionCorrection) error
+	OnTeleport   func(x, y, z float64)
 	// moveLayout 移动包布局校验缓存：name → 是否匹配静态假设。
 	// 校验结果为 schema 静态属性，生命周期内不变——每包重校验曾使
 	// fast path 比解释器还慢（基准实证 212ns vs 148ns），缓存后即返真。
@@ -37,6 +40,18 @@ func (v *VersionedConn) SendPlay(name string, values map[string]any) error {
 	id, ok := v.Reg.PacketID("play", "toServer", name)
 	if !ok {
 		return fmt.Errorf("play.toServer 包 %s 在协议 %d 不存在", name, v.Protocol)
+	}
+	if v.Protocol >= 768 && (name == "position" || name == "position_look" || name == "look" || name == "flying") {
+		if _, exists := values["flags"]; !exists {
+			if mask, ok := movementFlags(values); ok {
+				normalized := make(map[string]any, len(values)+1)
+				for key, value := range values {
+					normalized[key] = value
+				}
+				normalized["flags"] = mask
+				values = normalized
+			}
+		}
 	}
 	// 移动系静态快速路径：20hz×N bot 的最大热路径。
 	// 布局经 schema 校验匹配才启用，不符即回退解释器——正确性永远优先。
@@ -80,12 +95,98 @@ func (v *VersionedConn) tryFastMovement(id int32, name string, values map[string
 		w.Float32(yaw)
 		w.Float32(pitch)
 	}
-	ground, ok6 := values["onGround"].(bool)
-	if !ok6 {
-		return nil, false
+	if v.Protocol >= 768 {
+		flags, ok := movementFlags(values)
+		if !ok {
+			return nil, false
+		}
+		w.Byte(flags)
+	} else {
+		ground, ok6 := values["onGround"].(bool)
+		if !ok6 {
+			return nil, false
+		}
+		w.Bool(ground)
 	}
-	w.Bool(ground)
 	return w.Bytes(), true
+}
+
+// movementFlags 解析 768+ 的 MovementFlags，接受整数掩码或语义 map。
+func movementFlags(values map[string]any) (byte, bool) {
+	if raw, ok := values["flags"]; ok {
+		if m, ok := raw.(map[string]any); ok {
+			var mask byte
+			if on, ok := bitValue(m["onGround"]); ok && on {
+				mask |= 1
+			}
+			if on, ok := bitValue(m["hasHorizontalCollision"]); ok && on {
+				mask |= 2
+			}
+			return mask, true
+		}
+		if m, ok := raw.(map[string]bool); ok {
+			var mask byte
+			if m["onGround"] {
+				mask |= 1
+			}
+			if m["hasHorizontalCollision"] {
+				mask |= 2
+			}
+			return mask, true
+		}
+		if mask, ok := numericMask(raw); ok {
+			return byte(mask), true
+		}
+		return 0, false
+	}
+	ground, ok := values["onGround"].(bool)
+	if !ok {
+		return 0, false
+	}
+	var mask byte
+	if ground {
+		mask |= 1
+	}
+	if collision, ok := values["hasHorizontalCollision"].(bool); ok && collision {
+		mask |= 2
+	}
+	return mask, true
+}
+
+func bitValue(v any) (bool, bool) {
+	if b, ok := v.(bool); ok {
+		return b, true
+	}
+	if n, ok := numericMask(v); ok {
+		return n != 0, true
+	}
+	return false, false
+}
+
+func numericMask(v any) (uint64, bool) {
+	switch n := v.(type) {
+	case int:
+		return uint64(n), true
+	case int8:
+		return uint64(n), true
+	case int16:
+		return uint64(n), true
+	case int32:
+		return uint64(n), true
+	case int64:
+		return uint64(n), true
+	case uint:
+		return uint64(n), true
+	case uint8:
+		return uint64(n), true
+	case uint16:
+		return uint64(n), true
+	case uint32:
+		return uint64(n), true
+	case uint64:
+		return n, true
+	}
+	return 0, false
 }
 
 // movementLayoutVerified 校验该版本移动包字段布局与静态假设一致。
@@ -107,12 +208,17 @@ func (v *VersionedConn) verifyMovementLayout(name string) bool {
 	if !ok {
 		return false
 	}
-	want := []string{"x", "y", "z", "yaw", "pitch", "onGround"}
+	want := []string{"x", "y", "z", "yaw", "pitch"}
 	switch name {
 	case "position":
-		want = []string{"x", "y", "z", "onGround"}
+		want = []string{"x", "y", "z"}
 	case "look":
-		want = []string{"yaw", "pitch", "onGround"}
+		want = []string{"yaw", "pitch"}
+	}
+	if v.Protocol >= 768 {
+		want = append(want, "flags")
+	} else {
+		want = append(want, "onGround")
 	}
 	if len(cont.Fields) != len(want) {
 		return false
@@ -121,21 +227,63 @@ func (v *VersionedConn) verifyMovementLayout(name string) bool {
 		if f.Name != want[i] {
 			return false
 		}
+		switch f.Name {
+		case "x", "y", "z":
+			if !isNative(f.Type, "f64") {
+				return false
+			}
+		case "yaw", "pitch":
+			if !isNative(f.Type, "f32") {
+				return false
+			}
+		case "onGround":
+			if !isNative(f.Type, "bool") {
+				return false
+			}
+		case "flags":
+			if !v.isMovementFlagsType(f.Type) {
+				return false
+			}
+		}
 	}
 	return true
+}
+
+func isNative(ty schema.Type, name string) bool {
+	n, ok := ty.(schema.Native)
+	return ok && string(n) == name
+}
+
+func (v *VersionedConn) isMovementFlagsType(ty schema.Type) bool {
+	for depth := 0; depth < 4; depth++ {
+		switch t := ty.(type) {
+		case *schema.Bitflags:
+			return isNative(t.Type, "u8") &&
+				t.Mappings["onGround"] == 0 &&
+				t.Mappings["hasHorizontalCollision"] == 1
+		case schema.Native:
+			next, ok := v.Reg.Lookup(string(t))
+			if !ok {
+				return false
+			}
+			ty = next
+		default:
+			return false
+		}
+	}
+	return false
 }
 
 func (v *VersionedConn) sendByID(state, dir string, id int32, name string, values map[string]any) error {
 	body := wire.NewWriterCap(64)
 	body.VarInt(id)
-	tyName := "packet_" + name
-	ty, ok := v.Reg.LookupDir(state, dir, tyName)
+	ty, ok := v.Reg.PacketType(state, dir, name)
 	if !ok {
 		// 无类型定义的包：仅发 id（keepalive 等简单包的值手工编码由调用方负责的场景）
 		if values == nil {
 			return v.Send(body.Bytes())
 		}
-		return fmt.Errorf("包类型 %s 未注册", tyName)
+		return fmt.Errorf("包类型 %s 未注册", name)
 	}
 	if err := schema.Write(v.Reg, ty, values, body, nil); err != nil {
 		return fmt.Errorf("包 %s 编码失败: %w", name, err)
@@ -166,45 +314,51 @@ func (v *VersionedConn) HandleFrame(payload []byte) (string, bool, error) {
 			return name, true, nil
 		}
 		return name, false, nil
-	case "keep_alive":
-		// 回应：serverbound keepalive 同值返回
-		kaID, ok := v.Reg.PacketID("play", "toServer", "keep_alive")
-		if !ok {
-			return name, true, fmt.Errorf("serverbound keepalive 不存在")
+	case "kick_disconnect", "disconnect":
+		return name, true, fmt.Errorf("服务端断开连接: %s", readReasonText(v.Protocol, r))
+	case "ping", "keep_alive":
+		reply, size := "pong", 4
+		if name == "keep_alive" {
+			reply, size = "keep_alive", 8
 		}
-		// 载荷原样回显（id 之后的内容即 keepalive 值，全版本形态一致为单字段）
-		rest := r.Rest()
-		out := wire.NewWriterCap(len(rest) + 5)
-		out.VarInt(kaID)
-		out.Write(rest)
-		if err := v.Send(out.Bytes()); err != nil {
-			return name, true, err
+		if r.Remaining() != size {
+			return name, true, fmt.Errorf("%s 载荷应为 %d 字节", name, size)
 		}
-		return name, true, nil
-	case "position", "position_look", "sync_position", "player_position":
-		// 传送同步：解析 xyz + teleport id 并确认
-		// 各版本字段布局差异大，用解释器解码 packet 类型
-		ty, ok := v.Reg.Lookup("packet_" + name)
+		outID, ok := v.Reg.PacketID("play", "toServer", reply)
 		if !ok {
-			return name, false, nil
+			return name, true, fmt.Errorf("协议 %d 缺少 %s", v.Protocol, reply)
+		}
+		out := wire.NewWriterCap(size + 5)
+		out.VarInt(outID)
+		out.Write(r.Rest())
+		return name, true, v.Send(out.Bytes())
+	case "chunk_batch_finished":
+		if count := r.VarInt(); r.Err() != nil || count < 0 || r.Remaining() != 0 {
+			return name, true, fmt.Errorf("区块批次计数无效")
+		}
+		// 接收端没有渲染开销，采用原版初始每 tick 接收速率，释放下一批的流控窗口。
+		return name, true, v.SendPlay("chunk_batch_received", map[string]any{"chunksPerTick": float32(7)})
+	case "position", "position_look":
+		ty, ok := v.Reg.LookupDir("play", "toClient", "packet_"+name)
+		if !ok {
+			return name, true, fmt.Errorf("缺少下行传送包 %s", name)
 		}
 		vals, err := schema.Read(v.Reg, ty, r, nil)
 		if err != nil {
 			return name, true, fmt.Errorf("传送包解析失败: %w", err)
 		}
-		if m, ok := vals.(map[string]any); ok {
-			x := toF64(m["x"])
-			y := toF64(m["y"])
-			z := toF64(m["z"])
-			tpID := teleportIDOf(m)
-			if v.OnTeleport != nil {
-				v.OnTeleport(x, y, z)
-			}
-			if err := v.SendPlay("teleport_confirm", map[string]any{"teleportId": int64(tpID)}); err != nil {
-				return name, true, err
-			}
+		m, ok := vals.(map[string]any)
+		if !ok || r.Err() != nil || r.Remaining() != 0 || m["teleportId"] == nil {
+			return name, true, fmt.Errorf("传送包字段不完整或长度不符")
 		}
-		return name, true, nil
+		correction := correctionFromFields(m)
+		if v.OnCorrection != nil {
+			return name, true, v.OnCorrection(correction)
+		}
+		if v.OnTeleport != nil {
+			v.OnTeleport(correction.X, correction.Y, correction.Z)
+		}
+		return name, true, v.SendPlay("teleport_confirm", map[string]any{"teleportId": int64(correction.ID)})
 	}
 	return name, false, nil
 }
@@ -214,6 +368,14 @@ func toF64(v any) float64 {
 	case float64:
 		return n
 	case float32:
+		return float64(n)
+	case int8:
+		return float64(n)
+	case uint8:
+		return float64(n)
+	case int32:
+		return float64(n)
+	case uint32:
 		return float64(n)
 	case int64:
 		return float64(n)
@@ -271,6 +433,9 @@ func (v *VersionedConn) DecodeTypedClientbound(name string, body []byte) (any, b
 	out := codec.New()
 	r := wire.NewReader(body)
 	codec.Decode(r, out)
+	if r.Err() != nil || r.Remaining() != 0 {
+		return nil, false
+	}
 	return out, true
 }
 

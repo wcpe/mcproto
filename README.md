@@ -70,7 +70,7 @@ req := session.LoginRequest{
 
 ## 版本与发布
 
-tag 自推导发声：main 分支按 Conventional Commits 自动推导 SemVer——`feat` 升 minor、`fix`/`perf` 升 patch、其余类型不发声，自动打 tag + GitHub Release。消费方 `go.mod` 钉版本号即可。
+手动发布：在 Actions 手动运行 `release` 工作流，按上一 tag 以来的 Conventional Commits 推导 SemVer——`feat` 升 minor、`fix`/`perf` 升 patch、其余类型不发声，打 tag + 创建 GitHub Release。合并 PR 不再自动发版。消费方 `go.mod` 钉版本号即可。
 
 ## 真实验证矩阵
 

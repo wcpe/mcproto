@@ -18,6 +18,7 @@
 - `modproto`：mod 通道与加载器握手，依赖 session/packet
 - 依赖方向单向：wire ← session ← {codec, version, modproto} ← 应用方；禁止反向与环
 - 新包立项必须在 PR 描述论证：现有包为什么放不下
+- 包边界即目录；同一包内按职责分文件是 Go 惯例。`Conn`/`VersionedConn` 的方法必须留在 `session`（Go 方法接收者约束），不为其机械拆子包；仅无接收者的独立组件才考虑独立包或 `internal`
 
 ## 性能纪律
 

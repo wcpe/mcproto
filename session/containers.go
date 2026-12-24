@@ -6,8 +6,11 @@ import "fmt"
 // slot 编码形态由 schema 数据驱动（present bool + 条件 itemId/itemCount/nbtData）。
 
 // EmptySlot 空槽位值形态。
+// 763-765 以 present=false 表示空槽；766-769 的 Slot 以 itemCount=0 作为
+// switch 判别并在真分支才写 itemId，故同时给出 itemCount=0；770+ 的
+// Option<HashedSlot> 由调用方按 nil 写 option=false。
 func EmptySlot() map[string]any {
-	return map[string]any{"present": false}
+	return map[string]any{"present": false, "itemCount": int64(0)}
 }
 
 // ItemSlot 物品槽位值形态（nbtData nil 为无 nbt）。
@@ -60,10 +63,18 @@ type ChangedSlot struct {
 func (v *VersionedConn) WindowClick(windowID uint8, stateID int32, slot int16, mouseButton int8, mode ClickMode, changedSlots []ChangedSlot, cursorItem map[string]any) error {
 	arr := make([]any, len(changedSlots))
 	for i, cs := range changedSlots {
+		item := any(cs.Item)
+		if v.Protocol >= 770 && emptyWindowSlot(cs.Item) {
+			item = nil
+		}
 		arr[i] = map[string]any{
 			"location": int64(cs.Location),
-			"item":     cs.Item,
+			"item":     item,
 		}
+	}
+	cursor := any(cursorItem)
+	if v.Protocol >= 770 && emptyWindowSlot(cursorItem) {
+		cursor = nil
 	}
 	return v.SendPlay("window_click", map[string]any{
 		"windowId":     int64(windowID),
@@ -72,8 +83,55 @@ func (v *VersionedConn) WindowClick(windowID uint8, stateID int32, slot int16, m
 		"mouseButton":  int64(mouseButton),
 		"mode":         int64(mode),
 		"changedSlots": arr,
-		"cursorItem":   cursorItem,
+		"cursorItem":   cursor,
 	})
+}
+
+// emptyWindowSlot 判断槽位形态是否为空。770+ 的 window_click 使用
+// Option<HashedSlot>，空槽必须写 option=false；旧版本仍传 EmptySlot()。
+func emptyWindowSlot(item map[string]any) bool {
+	if item == nil {
+		return true
+	}
+	if present, ok := item["present"].(bool); ok && !present {
+		return true
+	}
+	if count, ok := item["itemCount"]; ok {
+		if n, ok := slotCount(count); ok {
+			return n <= 0
+		}
+	}
+	return false
+}
+
+func slotCount(v any) (int64, bool) {
+	switch n := v.(type) {
+	case int:
+		return int64(n), true
+	case int8:
+		return int64(n), true
+	case int16:
+		return int64(n), true
+	case int32:
+		return int64(n), true
+	case int64:
+		return n, true
+	case uint:
+		return int64(n), true
+	case uint8:
+		return int64(n), true
+	case uint16:
+		return int64(n), true
+	case uint32:
+		return int64(n), true
+	case uint64:
+		return int64(n), true
+	case float32:
+		return int64(n), true
+	case float64:
+		return int64(n), true
+	}
+	return 0, false
 }
 
 // SetHeldItem 切换主手快捷栏槽位（0-8）。

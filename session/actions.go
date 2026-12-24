@@ -19,6 +19,7 @@ func (v *VersionedConn) Chat(message string) error {
 		"salt":         int64(0),
 		"signature":    nil,
 		"offset":       int64(0),
+		"checksum":     int64(1), // 770 起空的 last-seen 列表校验初值。
 		"acknowledged": []byte{0, 0, 0},
 	})
 }
@@ -106,7 +107,13 @@ func (v *VersionedConn) EntityAction(entityID int32, action string) error {
 
 // UseItem 使用物品（右键空挥/放置物品的 use_item 包）。
 func (v *VersionedConn) UseItem(hand int32, sequence int32) error {
+	return v.UseItemFacing(hand, sequence, 0, 0)
+}
+
+// UseItemFacing 自 767 起将使用物品时的实际视角一并发送。
+func (v *VersionedConn) UseItemFacing(hand, sequence int32, yaw, pitch float32) error {
 	return v.SendPlay("use_item", map[string]any{
+		"rotation": map[string]any{"x": yaw, "y": pitch},
 		"hand":     int64(hand),
 		"sequence": int64(sequence),
 	})
@@ -117,10 +124,20 @@ func PosValue(x, y, z int32) map[string]any {
 	return map[string]any{"x": int64(x), "y": int64(y), "z": int64(z)}
 }
 
-// VehicleMove 载具移动上报（骑乘状态的位置同步——x/y/z f64 + yaw/pitch f32，无 onGround）。
+// VehicleMove 载具移动上报（未落地形态，兼容旧的五点位置视角 API）。
 func (v *VersionedConn) VehicleMove(x, y, z float64, yaw, pitch float32) error {
+	return v.VehicleMoveWithGround(x, y, z, yaw, pitch, false)
+}
+
+// VehicleMoveWithGround 载具移动上报。769 起原版包体增加 onGround；
+// 旧协议由 schema 忽略该字段，保持同一调用语义。
+func (v *VersionedConn) VehicleMoveWithGround(
+	x, y, z float64,
+	yaw, pitch float32,
+	onGround bool,
+) error {
 	return v.SendPlay("vehicle_move", map[string]any{
-		"x": x, "y": y, "z": z, "yaw": yaw, "pitch": pitch,
+		"x": x, "y": y, "z": z, "yaw": yaw, "pitch": pitch, "onGround": onGround,
 	})
 }
 
@@ -141,7 +158,7 @@ func (v *VersionedConn) SteerBoat(leftPaddle, rightPaddle bool) error {
 
 // SetFlying 纯落地状态上报（无位置无视角——最小移动保活包）。
 func (v *VersionedConn) SetFlying(onGround bool) error {
-	return v.SendPlay("flying", map[string]any{"onGround": onGround})
+	return v.SendMovement(PlayerPose{}, false, false, onGround, false)
 }
 
 // PlayerInput 移动输入位掩码上报（1.21.x 起替代 steer_vehicle 的现代形态）。

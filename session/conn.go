@@ -1,7 +1,9 @@
 package session
 
 import (
+	"crypto/aes"
 	"errors"
+	"fmt"
 	"net"
 	"sync"
 	"sync/atomic"
@@ -26,8 +28,11 @@ type Conn struct {
 	nc        net.Conn
 	encMu     sync.Mutex // 压缩协商切换与编码器替换互斥
 	enc       *wire.FrameEncoder
-	dec       atomic.Pointer[wire.FrameDecoder]
-	queue     chan []byte
+	encCipher *cfb8 // 出站 AES/CFB8；writeLoop 独占，encMu 保护
+	decMu     sync.Mutex
+	dec       *wire.FrameDecoder
+	decCipher *cfb8 // 入站 AES/CFB8；decMu 保护
+	queue     chan writeItem
 	done      chan struct{}
 	closeOnce sync.Once
 	writeDone chan struct{}
@@ -39,6 +44,14 @@ type Conn struct {
 	// 包被吞）。迁移点将剩余帧回吐，下一阶段 ReadPayload 先取 backlog。
 	backlogMu sync.Mutex
 	backlog   [][]byte
+}
+
+// writeItem 写队列元素。enableEncryption 非空表示这是登录加密应答帧：
+// 该帧以明文写出后立刻启用双向加密，并通过 done 通知等待方。
+type writeItem struct {
+	payload          []byte
+	enableEncryption []byte
+	done             chan error
 }
 
 // PushbackFrames 将未消费帧按序回吐——下次 ReadPayload 优先返回。
@@ -67,11 +80,11 @@ func NewConn(nc net.Conn, writeQueue int) *Conn {
 	c := &Conn{
 		nc:        nc,
 		enc:       wire.NewFrameEncoder(-1),
-		queue:     make(chan []byte, writeQueue),
+		queue:     make(chan writeItem, writeQueue),
 		done:      make(chan struct{}),
 		writeDone: make(chan struct{}),
 	}
-	c.dec.Store(wire.NewFrameDecoder(-1))
+	c.dec = wire.NewFrameDecoder(-1)
 	go c.writeLoop()
 	return c
 }
@@ -82,7 +95,10 @@ func (c *Conn) SetCompression(threshold int) {
 	c.encMu.Lock()
 	c.enc = wire.NewFrameEncoder(threshold)
 	c.encMu.Unlock()
-	c.dec.Store(wire.NewFrameDecoder(threshold))
+	// 保留同一次 TCP 读取中紧随协商包到达的完整帧或半帧。
+	c.decMu.Lock()
+	c.dec.Threshold = threshold
+	c.decMu.Unlock()
 }
 
 // Send 将一个载荷（包 ID+数据，无 framing）排入写队列。
@@ -100,12 +116,44 @@ func (c *Conn) Send(payload []byte) (err error) {
 		}
 	}()
 	select {
-	case c.queue <- payload:
+	case c.queue <- writeItem{payload: payload}:
 		return nil
 	case <-c.done:
 		return ErrConnClosed
 	default:
 		return ErrQueueFull
+	}
+}
+
+// SendEncryptionResponse 发送登录加密应答并把连接切换为 AES/CFB8。
+// 返回时应答帧已明文写出、收发加密均已启用；之后 Send/ReadPayload
+// 全部走密文。secret 为 16 字节共享密钥（同时作 IV，原版语义）。
+func (c *Conn) SendEncryptionResponse(payload, secret []byte) error {
+	if c.closed.Load() {
+		return ErrConnClosed
+	}
+	if len(secret) != 16 {
+		return fmt.Errorf("共享密钥长度 %d，期望 16", len(secret))
+	}
+	done := make(chan error, 1)
+	item := writeItem{
+		payload:          payload,
+		enableEncryption: append([]byte(nil), secret...),
+		done:             done,
+	}
+	select {
+	case c.queue <- item:
+	case <-c.done:
+		return ErrConnClosed
+	}
+	select {
+	case err := <-done:
+		return err
+	case <-c.done:
+		if err := c.WriteError(); err != nil {
+			return err
+		}
+		return ErrConnClosed
 	}
 }
 
@@ -115,32 +163,83 @@ func (c *Conn) writeLoop() {
 	// 压测场景 20hz×N bot 的最大成本是 syscall+futex 调度而非编码——
 	// netty FlushConsolidation 同构手法。上限 256 帧/64KB 防饿死后来者。
 	scratch := make([]byte, 0, 64*1024)
+	var deferred *writeItem
 	for {
-		select {
-		case payload := <-c.queue:
-			scratch = scratch[:0]
-			c.encMu.Lock()
-			scratch = append(scratch, c.enc.Encode(payload)...)
-			drained := 1
+		var item writeItem
+		if deferred != nil {
+			item, deferred = *deferred, nil
+		} else {
+			select {
+			case item = <-c.queue:
+			case <-c.done:
+				return
+			}
+		}
+		scratch = scratch[:0]
+		c.encMu.Lock()
+		// Encode 每次返回新缓冲，启用加密后原地变换安全。
+		appendEncoded := func(dst, payload []byte) []byte {
+			frame := c.enc.Encode(payload)
+			if c.encCipher != nil {
+				c.encCipher.XORKeyStream(frame, frame)
+			}
+			return append(dst, frame...)
+		}
+		scratch = appendEncoded(scratch, item.payload)
+		if item.enableEncryption == nil {
 		drain:
-			for drained < 256 && len(scratch) < 60*1024 {
+			for drained := 1; drained < 256 && len(scratch) < 60*1024; {
 				select {
-				case p2 := <-c.queue:
-					scratch = append(scratch, c.enc.Encode(p2)...)
+				case next := <-c.queue:
+					// 加密切换帧必须独占一次写：不能并入明文批。
+					if next.enableEncryption != nil {
+						deferred = &next
+						break drain
+					}
+					scratch = appendEncoded(scratch, next.payload)
 					drained++
 				default:
 					break drain
 				}
 			}
-			c.encMu.Unlock()
-			if _, err := c.nc.Write(scratch); err != nil {
-				c.writeErr.Store(err)
-				return
-			}
-		case <-c.done:
+		}
+		c.encMu.Unlock()
+		if _, err := c.nc.Write(scratch); err != nil {
+			c.writeErr.Store(err)
+			_ = c.nc.Close() // 解除读阻塞，由连接所有者完成回收。
 			return
 		}
+		if item.enableEncryption != nil {
+			if err := c.activateEncryption(item.enableEncryption); err != nil {
+				item.done <- err
+				_ = c.nc.Close()
+				return
+			}
+			item.done <- nil
+		}
 	}
+}
+
+// activateEncryption 在加密应答明文写出后启用双向 AES/CFB8。
+// 由 writeLoop 调用：此刻读侧唯一消费者（登录流程）正等待应答完成，
+// 不会并发读，因此可以安全切换读解码器状态。
+func (c *Conn) activateEncryption(secret []byte) error {
+	block, err := aes.NewCipher(secret)
+	if err != nil {
+		return fmt.Errorf("初始化 AES 失败: %w", err)
+	}
+	c.decMu.Lock()
+	// 明文半帧残留会被当密文解，必须先拒绝而不是静默损坏。
+	if pending := c.dec.Pending(); pending > 0 {
+		c.decMu.Unlock()
+		return fmt.Errorf("启用加密前读缓冲仍有 %d 字节明文", pending)
+	}
+	c.decCipher = newCFB8(block, secret, true)
+	c.decMu.Unlock()
+	c.encMu.Lock()
+	c.encCipher = newCFB8(block, secret, false)
+	c.encMu.Unlock()
+	return nil
 }
 
 // ReadPayload 从连接读入字节并解出完整载荷帧。
@@ -156,11 +255,36 @@ func (c *Conn) ReadPayload(buf []byte) ([][]byte, error) {
 		// socket 里的新字节安全留待下次读取，顺序不破。
 		return pending, nil
 	}
+	return c.readFrames(buf, false)
+}
+
+func (c *Conn) readFrames(buf []byte, one bool) ([][]byte, error) {
+	c.decMu.Lock()
+	if c.dec.Pending() > 0 {
+		frames, err := c.feedLocked(nil, one)
+		if err != nil || len(frames) > 0 {
+			c.decMu.Unlock()
+			return frames, err
+		}
+	}
+	c.decMu.Unlock()
 	n, err := c.nc.Read(buf)
 	if err != nil {
 		return nil, err
 	}
-	return c.dec.Load().Feed(buf[:n])
+	c.decMu.Lock()
+	defer c.decMu.Unlock()
+	if c.decCipher != nil {
+		c.decCipher.XORKeyStream(buf[:n], buf[:n])
+	}
+	return c.feedLocked(buf[:n], one)
+}
+
+func (c *Conn) feedLocked(buf []byte, one bool) ([][]byte, error) {
+	if one {
+		return c.dec.FeedOne(buf)
+	}
+	return c.dec.Feed(buf)
 }
 
 // WriteError 返回写路径首个错误（若有）。

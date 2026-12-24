@@ -78,13 +78,13 @@ func TestMovementFamilyRoundtrip763(t *testing.T) {
 
 // TestMovementFamilyShapeXVer 跨版本形态探测：移动全族在 763/770/774 包表存在性。
 func TestMovementFamilyShapeXVer(t *testing.T) {
-	for _, proto := range []int32{763, 770, 774} {
+	for _, proto := range []int32{763, 767, 768, 774} {
 		reg, err := version.NewRegistry().Load(proto)
 		if err != nil {
 			t.Fatalf("装载 %d 失败: %v", proto, err)
 		}
 		// vehicle_move/steer_boat/flying 全版本恒在；
-		// steer_vehicle 是旧形态（763），player_input 是新形态（770+）——
+		// steer_vehicle 是旧形态（763-767），player_input 从 768 起引入——
 		// 版本漂移事实本身被断言固定，防回归成「以为都有」。
 		for _, name := range []string{"vehicle_move", "steer_boat", "flying"} {
 			if _, ok := reg.PacketID("play", "toServer", name); !ok {
@@ -93,11 +93,17 @@ func TestMovementFamilyShapeXVer(t *testing.T) {
 		}
 		_, hasSteer := reg.PacketID("play", "toServer", "steer_vehicle")
 		_, hasInput := reg.PacketID("play", "toServer", "player_input")
-		if proto == 763 && !hasSteer {
-			t.Errorf("763 应有 steer_vehicle")
+		if proto < 768 && !hasSteer {
+			t.Errorf("%d 应有 steer_vehicle", proto)
 		}
-		if proto >= 770 && !hasInput {
+		if proto >= 768 && hasSteer {
+			t.Errorf("%d 不应再有 steer_vehicle", proto)
+		}
+		if proto >= 768 && !hasInput {
 			t.Errorf("%d 应有 player_input", proto)
+		}
+		if proto < 768 && hasInput {
+			t.Errorf("%d 不应提前出现 player_input", proto)
 		}
 	}
 }

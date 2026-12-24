@@ -1,9 +1,9 @@
 package schema
 
 import (
-	"math"
 	"encoding/json"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 
@@ -144,15 +144,11 @@ func extractPacketIDs(t Type) map[int32]string {
 		}
 		out := map[int32]string{}
 		for hexID, name := range mp.Mappings {
-			var id int64
-			if _, err := fmt.Sscanf(hexID, "0x%x", &id); err != nil {
-				if v, err2 := strconv.ParseInt(hexID, 0, 32); err2 == nil {
-					id = v
-				} else {
-					continue
-				}
+			id, err := parseMapperKey(hexID)
+			if err != nil {
+				continue
 			}
-			out[int32(id)] = name
+			out[id] = name
 		}
 		return out
 	}
@@ -165,6 +161,58 @@ func (r *Registry) LookupDir(state, dir, name string) (Type, bool) {
 		return t, true
 	}
 	return r.Lookup(name)
+}
+
+// PacketType 按状态/方向/语义名解析 packet 参数类型。
+// packet_<name> 未必存在：公共包体常以 packet_common_* 命名，必须经 params switch 解析。
+func (r *Registry) PacketType(state, dir, name string) (Type, bool) {
+	t, ok := r.LookupDir(state, dir, "packet")
+	if !ok {
+		return nil, false
+	}
+	c, ok := t.(*Container)
+	if !ok {
+		return nil, false
+	}
+	for _, f := range c.Fields {
+		if f.Name != "params" {
+			continue
+		}
+		sw, ok := f.Type.(*Switch)
+		if !ok {
+			return nil, false
+		}
+		if ty, ok := sw.Fields[name]; ok {
+			return r.resolveDirType(state, dir, ty), true
+		}
+		if sw.Default != nil {
+			return r.resolveDirType(state, dir, sw.Default), true
+		}
+		return nil, false
+	}
+	return nil, false
+}
+
+// resolveDirType 沿 Native 引用逐层解析，优先当前状态/方向作用域。
+// 同名包在两个方向布局不同（如 tab_complete），直接查全局表会拿错方向。
+func (r *Registry) resolveDirType(state, dir string, ty Type) Type {
+	for depth := 0; depth < 8; depth++ {
+		native, ok := ty.(Native)
+		if !ok {
+			return ty
+		}
+		name := string(native)
+		if next, ok := r.dirTypes[state][dir][name]; ok {
+			ty = next
+			continue
+		}
+		if next, ok := r.types[name]; ok {
+			ty = next
+			continue
+		}
+		return ty
+	}
+	return ty
 }
 
 // Lookup 按名查类型。
@@ -185,19 +233,94 @@ func (r *Registry) Names() []string {
 // scope 字段求值上下文：container 逐层压栈，switch 的 compareTo
 // 可能引用上级字段（"../x" 形态）。
 type scope struct {
-	values map[string]any
-	parent *scope
+	values   map[string]any
+	parent   *scope
+	bitflags map[string]*Bitflags
 }
 
 func (s *scope) get(path string) (any, bool) {
-	if strings.HasPrefix(path, "../") {
-		if s.parent == nil {
+	for strings.HasPrefix(path, "../") {
+		if s == nil || s.parent == nil {
 			return nil, false
 		}
-		return s.parent.get(path[3:])
+		s = s.parent
+		path = path[3:]
 	}
-	v, ok := s.values[path]
-	return v, ok
+	if s == nil {
+		return nil, false
+	}
+	parts := strings.Split(path, "/")
+	if len(parts) == 2 && s.bitflags != nil {
+		if bf, ok := s.bitflags[parts[0]]; ok {
+			if bit, ok := bf.Mappings[parts[1]]; ok {
+				if mask, ok := toUint64(s.values[parts[0]]); ok {
+					return (mask>>uint(bit))&1 == 1, true
+				}
+			}
+		}
+	}
+	v, ok := s.values[parts[0]]
+	if !ok {
+		return nil, false
+	}
+	for _, part := range parts[1:] {
+		switch m := v.(type) {
+		case map[string]any:
+			v, ok = m[part]
+		case map[string]bool:
+			v, ok = m[part]
+		default:
+			return nil, false
+		}
+		if !ok {
+			return nil, false
+		}
+	}
+	return v, true
+}
+
+func toUint64(v any) (uint64, bool) {
+	switch n := v.(type) {
+	case int:
+		return uint64(n), true
+	case int8:
+		return uint64(n), true
+	case int16:
+		return uint64(n), true
+	case int32:
+		return uint64(n), true
+	case int64:
+		return uint64(n), true
+	case uint:
+		return uint64(n), true
+	case byte:
+		return uint64(n), true
+	case uint16:
+		return uint64(n), true
+	case uint32:
+		return uint64(n), true
+	case uint64:
+		return n, true
+	}
+	return 0, false
+}
+
+func resolveBitflags(reg *Registry, ty Type) *Bitflags {
+	for depth := 0; depth < 4; depth++ {
+		switch t := ty.(type) {
+		case *Bitflags:
+			return t
+		case Native:
+			next, ok := reg.Lookup(string(t))
+			if !ok {
+				return nil
+			}
+			ty = next
+		default:
+			return nil
+		}
+	}
+	return nil
 }
 
 // 原生类型集合（minecraft-data natives）。
@@ -207,7 +330,7 @@ var natives = map[string]bool{
 	"f32": true, "f64": true,
 	"varint": true, "varlong": true, "varmint": true,
 	"string": true, "pstring": true, "buffer": true, "restBuffer": true,
-	"UUID": true, "nbt": true, "optionalNbt": true, "void": true,
+	"UUID": true, "nbt": true, "anonymousNbt": true, "anonOptionalNbt": true, "optionalNbt": true, "void": true,
 	"bitflags": true, "slot": false, // slot 在各版本定义为命名类型而非原生
 }
 
@@ -247,8 +370,7 @@ func Read(reg *Registry, ty Type, r *wire.Reader, sc *scope) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		key := mapperKey(raw)
-		if mapped, ok := t.Mappings[key]; ok {
+		if mapped, ok := t.lookupValue(raw); ok {
 			return mapped, nil
 		}
 		return raw, nil // 未映射原样返回（新版本未知枚举兼容）
@@ -278,20 +400,6 @@ func Read(reg *Registry, ty Type, r *wire.Reader, sc *scope) (any, error) {
 		return Read(reg, t.Type, r, sc)
 	}
 	return nil, fmt.Errorf("未支持的类型节点 %T", ty)
-}
-
-func mapperKey(v any) string {
-	switch x := v.(type) {
-	case int32:
-		return fmt.Sprintf("0x%02x", x)
-	case int8:
-		return fmt.Sprintf("0x%02x", x)
-	case int64:
-		return fmt.Sprintf("0x%02x", x)
-	case string:
-		return x
-	}
-	return fmt.Sprintf("%v", v)
 }
 
 func readNative(reg *Registry, name string, r *wire.Reader, sc *scope) (any, error) {
@@ -336,21 +444,8 @@ func readNative(reg *Registry, name string, r *wire.Reader, sc *scope) (any, err
 		return r.Rest(), r.Err()
 	case "buffer":
 		return r.Rest(), r.Err() // 裸 buffer 无计数语义时读完（计数形态走 Buffer 构造子）
-	case "nbt":
-		v := nbt.ReadNetworkRoot(r)
-		return v, r.Err()
-	case "optionalNbt":
-		tag := r.Byte()
-		if r.Err() != nil {
-			return nil, r.Err()
-		}
-		if tag == 0 {
-			return nil, nil
-		}
-		// optionalNbt 网络形态：首字节非 0 时是完整 compound tag 头——
-		// 实际协议形态为 tag+name+payload 或裸 body 依版本而异；
-		// minecraft-data 语义为存在则完整 nbt。此处按回退一字节后整读处理。
-		v := nbt.ReadNetworkRoot(r)
+	case "nbt", "optionalNbt", "anonymousNbt", "anonOptionalNbt":
+		v := nbt.ReadTagged(r, name == "nbt" || name == "optionalNbt")
 		return v, r.Err()
 	case "lpVec3":
 		// 1.21.2+ 量化速度向量（spawn_entity velocity）：
@@ -368,26 +463,29 @@ func readNative(reg *Registry, name string, r *wire.Reader, sc *scope) (any, err
 		if r.Err() != nil {
 			return nil, r.Err()
 		}
-		packed := int64(c)*65536 + int64(b)<<8 + int64(a)
-		scale := int64(a & 3)
+		// 与 LpVec3.read 一致：无符号拼接，避免把高位当负号。
+		packed := uint64(c)<<16 | uint64(b)<<8 | uint64(a)
+		scale := uint64(a & 3)
 		if a&4 == 4 {
-			vi := r.VarInt()
+			vi := uint32(r.VarInt())
 			if r.Err() != nil {
 				return nil, r.Err()
 			}
-			scale = int64(vi)*4 + scale
+			scale |= uint64(vi) << 2
 		}
 		const maxQ = 32766.0
-		unpack := func(p int64, shift uint) float64 {
-			qi := int64(math.Floor(float64(p) / math.Pow(2, float64(shift)))) % 0x8000
-		q := math.Min(float64(qi), maxQ)
-			return (q * 2.0 / maxQ) - 1.0
+		unpack := func(shift uint) float64 {
+			q := (packed >> shift) & 0x7fff
+			if q > 32766 {
+				q = 32766
+			}
+			return (float64(q)*2.0)/maxQ - 1.0
 		}
 		fs := float64(scale)
 		return map[string]any{
-			"x": unpack(packed, 3) * fs,
-			"y": unpack(packed, 18) * fs,
-			"z": unpack(packed, 33) * fs,
+			"x": unpack(3) * fs,
+			"y": unpack(18) * fs,
+			"z": unpack(33) * fs,
 		}, nil
 	case "void":
 		return nil, nil
@@ -417,6 +515,12 @@ func readContainer(reg *Registry, c *Container, r *wire.Reader, parent *scope) (
 			continue
 		}
 		out[f.Name] = v
+		if bf := resolveBitflags(reg, f.Type); bf != nil {
+			if sc.bitflags == nil {
+				sc.bitflags = map[string]*Bitflags{}
+			}
+			sc.bitflags[f.Name] = bf
+		}
 	}
 	if r.Err() != nil {
 		return nil, r.Err()
@@ -549,13 +653,21 @@ func readBitfield(reg *Registry, bf *Bitfield, r *wire.Reader, sc *scope) (any, 
 func readMetadataLoop(reg *Registry, em *EntityMetadataLoop, r *wire.Reader, sc *scope) (any, error) {
 	out := []any{}
 	for {
+		if r.Err() != nil {
+			return nil, r.Err()
+		}
+		if r.Remaining() == 0 {
+			return nil, wire.ErrBufferUnderflow
+		}
+		// 哨兵是元数据条目的首字节（255），不存在独立条目体；
+		// 先判哨兵再读整条，否则容器型条目会越界吞掉后续包。
+		if int64(r.PeekByte()) == em.EndVal {
+			r.Byte()
+			return out, nil
+		}
 		v, err := Read(reg, em.Type, r, sc)
 		if err != nil {
 			return nil, err
-		}
-		iv := toInt64(v)
-		if iv == em.EndVal || int64(uint8(iv)) == em.EndVal {
-			return out, nil
 		}
 		out = append(out, v)
 	}
@@ -677,11 +789,14 @@ func Write(reg *Registry, ty Type, v any, w *wire.Writer, sc *scope) error {
 	case *Bitfield:
 		return writeBitfield(reg, t, v, w)
 	case *Bitflags:
-		// 值形态：整数掩码，或 map[标志名]bool 按位序合成掩码
-		if m, ok := v.(map[string]any); ok {
-			var mask int64
+		// 值形态：整数掩码，或 map[标志名]bool/数值 按位序合成掩码
+		if isBitflagsMap(v) {
+			var mask uint64
 			for flag, bit := range t.Mappings {
-				if on, _ := m[flag].(bool); on {
+				if bit < 0 || bit >= 64 {
+					return fmt.Errorf("bitflags 位下标越界: %s=%d", flag, bit)
+				}
+				if on, ok := bitflagBool(v, flag); ok && on {
 					mask |= 1 << uint(bit)
 				}
 			}
@@ -691,15 +806,15 @@ func Write(reg *Registry, ty Type, v any, w *wire.Writer, sc *scope) error {
 	case *Mapper:
 		// 反映射：语义名 -> 底层值
 		if s, ok := v.(string); ok {
-			for hexKey, semantic := range t.Mappings {
-				if semantic == s {
-					if raw, err := parseHexKey(hexKey); err == nil {
-						return Write(reg, t.Type, raw, w, sc)
-					}
-				}
+			if raw, ok := t.lookupName(s); ok {
+				return Write(reg, t.Type, raw, w, sc)
 			}
+			// 语义名在当前协议不存在时必须显式失败：落到下层整数编码会
+			// 被 toInt64 静默写成 0，造成跨版本动作被悄悄替换。
+			return fmt.Errorf("mapper 未识别语义值 %q", s)
 		}
-		return Write(reg, t.Type, v, w, sc) // 未命中原样写（未知枚举兼容）
+		// 原始数值形态仍允许透传，供调用方按当前 schema 使用未映射值。
+		return Write(reg, t.Type, v, w, sc)
 	case *Count:
 		// 写入时从 countFor 目标数组长度推导
 		target, ok := sc.get(t.CountFor)
@@ -717,7 +832,11 @@ func Write(reg *Registry, ty Type, v any, w *wire.Writer, sc *scope) error {
 				return err
 			}
 		}
-		return writeScalar(reg, t.Type, int32(t.EndVal), w, sc)
+		if t.EndVal < 0 || t.EndVal > 255 {
+			return fmt.Errorf("metadata loop 哨兵超出字节范围: %d", t.EndVal)
+		}
+		w.Byte(byte(t.EndVal))
+		return nil
 	case *Pstring:
 		str, _ := v.(string)
 		w.String(str)
@@ -736,14 +855,106 @@ func Write(reg *Registry, ty Type, v any, w *wire.Writer, sc *scope) error {
 	return fmt.Errorf("未支持的类型节点 %T", ty)
 }
 
+func isBitflagsMap(v any) bool {
+	switch v.(type) {
+	case map[string]any, map[string]bool:
+		return true
+	}
+	return false
+}
+
+func bitflagBool(v any, flag string) (bool, bool) {
+	switch m := v.(type) {
+	case map[string]any:
+		raw, ok := m[flag]
+		if !ok {
+			return false, false
+		}
+		if b, ok := raw.(bool); ok {
+			return b, true
+		}
+		return toInt64(raw) != 0, true
+	case map[string]bool:
+		b, ok := m[flag]
+		return b, ok
+	}
+	return false, false
+}
+
 func writeScalar(reg *Registry, ty Type, v any, w *wire.Writer, sc *scope) error {
 	return Write(reg, ty, v, w, sc)
 }
 
-func parseHexKey(key string) (int32, error) {
-	key = strings.TrimPrefix(key, "0x")
-	n, err := strconv.ParseInt(key, 16, 32)
+// parseMapperKey 兼容 minecraft-data 两种键形态：十六进制前缀（包 id）
+// 与十进制（动作/状态枚举）。无前缀时按十进制解释，避免 "10" 误作 16。
+func parseMapperKey(key string) (int32, error) {
+	if strings.HasPrefix(key, "0x") || strings.HasPrefix(key, "0X") {
+		n, err := strconv.ParseInt(key[2:], 16, 32)
+		return int32(n), err
+	}
+	n, err := strconv.ParseInt(key, 10, 32)
 	return int32(n), err
+}
+
+func buildMapperIndex(m *Mapper) {
+	m.byValue = make(map[int32]string, len(m.Mappings))
+	m.byName = make(map[string]int32, len(m.Mappings))
+	for key, semantic := range m.Mappings {
+		value, err := parseMapperKey(key)
+		if err != nil {
+			continue
+		}
+		m.byValue[value] = semantic
+		if previous, exists := m.byName[semantic]; !exists || value < previous {
+			m.byName[semantic] = value
+		}
+	}
+}
+
+func (m *Mapper) lookupValue(v any) (string, bool) {
+	value, ok := mapperInt64(v)
+	if !ok {
+		return "", false
+	}
+	if m.byValue == nil {
+		buildMapperIndex(m)
+	}
+	mapped, ok := m.byValue[int32(value)]
+	return mapped, ok
+}
+
+func (m *Mapper) lookupName(s string) (int32, bool) {
+	if m.byName == nil {
+		buildMapperIndex(m)
+	}
+	value, ok := m.byName[s]
+	return value, ok
+}
+
+func mapperInt64(v any) (int64, bool) {
+	switch n := v.(type) {
+	case int:
+		return int64(n), true
+	case int8:
+		return int64(n), true
+	case int16:
+		return int64(n), true
+	case int32:
+		return int64(n), true
+	case int64:
+		return n, true
+	case uint:
+		return int64(n), true
+	case uint8:
+		return int64(n), true
+	case uint16:
+		return int64(n), true
+	case uint32:
+		return int64(n), true
+	case uint64:
+		return int64(n), true
+	}
+	return 0, false
 }
 
 func writeNative(reg *Registry, name string, v any, w *wire.Writer, sc *scope) error {
@@ -824,38 +1035,29 @@ func writeNative(reg *Registry, name string, v any, w *wire.Writer, sc *scope) e
 			w.Byte(0)
 			return nil
 		}
-		scale := math.Ceil(maxv)
+		scale := uint64(math.Ceil(maxv))
 		needsCont := scale > 3
-		var markers int64
+		markers := scale
 		if needsCont {
-			markers = int64(math.Mod(scale, 4)) | 4
-		} else {
-			markers = int64(scale)
+			markers = (scale & 3) | 4
 		}
-		pack := func(f float64) int64 {
-			return int64(math.Round((f/scale*0.5+0.5)*maxQ))
+		fs := float64(scale)
+		pack := func(f float64) uint64 {
+			return uint64(math.Round(((f/fs)*0.5 + 0.5) * maxQ))
 		}
-		packed := markers + pack(x)*0x8 + pack(y)*0x40000 + pack(z)*0x200000000
-		w.Byte(byte(packed % 0x100))
-		w.Byte(byte((packed / 0x100) % 0x100))
-		w.Int32(int32((packed / 0x10000) % 0x100000000))
+		packed := markers | pack(x)<<3 | pack(y)<<18 | pack(z)<<33
+		w.Byte(byte(packed))
+		w.Byte(byte(packed >> 8))
+		w.Int32(int32(uint32(packed >> 16)))
 		if needsCont {
-			w.VarInt(int32(int64(scale) / 4))
+			w.VarInt(int32(uint32(scale >> 2)))
 		}
 	case "restBuffer", "buffer":
 		if b, ok := v.([]byte); ok {
 			w.Write(b)
 		}
-	case "nbt":
-		if m, ok := v.(map[string]any); ok {
-			nbt.WriteNetworkRoot(w, m)
-		}
-	case "optionalNbt":
-		if v == nil {
-			w.Byte(0)
-		} else if m, ok := v.(map[string]any); ok {
-			nbt.WriteNetworkRoot(w, m)
-		}
+	case "nbt", "optionalNbt", "anonymousNbt", "anonOptionalNbt":
+		return nbt.WriteTagged(w, v, name == "nbt" || name == "optionalNbt")
 	case "void":
 		// 零字节
 	default:
@@ -878,6 +1080,12 @@ func writeContainer(reg *Registry, c *Container, v any, w *wire.Writer, parent *
 		}
 		if err := Write(reg, f.Type, fv, w, sc); err != nil {
 			return fmt.Errorf("container 字段 %s: %w", f.Name, err)
+		}
+		if bf := resolveBitflags(reg, f.Type); bf != nil {
+			if sc.bitflags == nil {
+				sc.bitflags = map[string]*Bitflags{}
+			}
+			sc.bitflags[f.Name] = bf
 		}
 	}
 	return nil
@@ -994,6 +1202,12 @@ func ReadLenient(reg *Registry, ty Type, r *wire.Reader) (any, error) {
 			break
 		}
 		out[f.Name] = val
+		if bf := resolveBitflags(reg, f.Type); bf != nil {
+			if sc.bitflags == nil {
+				sc.bitflags = map[string]*Bitflags{}
+			}
+			sc.bitflags[f.Name] = bf
+		}
 	}
 	return out, firstErr
 }
