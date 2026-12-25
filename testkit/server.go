@@ -7,8 +7,6 @@ import (
 	"net"
 	"sync/atomic"
 	"time"
-
-	"github.com/wcpe/mcproto/version"
 )
 
 // MockServer 可编程假服务器：离线登录全放行 + keepalive + 可选噪声流量
@@ -37,11 +35,11 @@ type MockServer struct {
 	// 包 id 按协议 763（1.20.1）手工钉死——与 keepalive 0x23 同款纪律。
 	ModContent bool
 	// OnModValidation mod 内容验证结果回调。
-
-	// OnServerboundFrame 通用上行帧观察钩子（byte-level 行为断言通道）。
-	// 在帧消费循环内同步调用——实现方不得阻塞。
+	OnModValidation func(conn net.Conn, pass bool, detail string)
+	// OnConfigurationFrame 观察配置阶段上行帧，避免与 play 阶段的同号包混淆。
+	OnConfigurationFrame func(conn net.Conn, frame []byte)
+	// OnServerboundFrame 只观察 play 阶段上行帧。观察回调在读循环内同步调用，不得阻塞。
 	OnServerboundFrame func(conn net.Conn, frame []byte)
-	OnModValidation    func(conn net.Conn, pass bool, detail string)
 
 	ln             net.Listener
 	forgePass      atomic.Int64
@@ -103,6 +101,9 @@ func (s *MockServer) handle(c net.Conn) {
 		return
 	}
 	protocol := protocolFromHandshake(handshake)
+	if s.Configuration && (protocol < 763 || protocol > 774) {
+		return
+	}
 	if _, err := readFrame(c); err != nil { // login start
 		return
 	}
@@ -126,20 +127,21 @@ func (s *MockServer) handle(c net.Conn) {
 	body = appendVarint(body, len(name))
 	body = append(body, name...)
 	body = appendVarint(body, 0)
+	// 只有 1.20.5 至 1.21.1 的登录成功包带严格错误处理标记。
+	if protocol == 766 || protocol == 767 {
+		body = append(body, 0)
+	}
 	writeFrame(c, body)
 
-	if s.Configuration && protocol >= 764 {
-		if !s.traverseConfiguration(c, protocol) {
-			return
-		}
+	if s.Configuration && protocol >= 764 && !s.traverseConfiguration(c, protocol) {
+		return
 	}
-	s.loop(c)
+	s.loop(c, protocol)
 }
 
-// doForgeHandshake 发 S2CModList 登录请求并验证应答。false=连接失败终止。
 func protocolFromHandshake(frame []byte) int32 {
-	_, n := consumeVarint(frame) // handshake packet id
-	if n <= 0 || n >= len(frame) {
+	id, n := consumeVarint(frame)
+	if n <= 0 || id != 0 {
 		return 0
 	}
 	value, n := consumeVarint(frame[n:])
@@ -150,38 +152,33 @@ func protocolFromHandshake(frame []byte) int32 {
 }
 
 func (s *MockServer) traverseConfiguration(c net.Conn, protocol int32) bool {
-	reg, err := version.NewRegistry().Load(protocol)
-	if err != nil {
+	_ = c.SetDeadline(time.Now().Add(5 * time.Second))
+	defer c.SetDeadline(time.Time{})
+	// 766 起登录确认和配置完成确认的包号都是 0x03，必须分阶段分别读取。
+	loginAck, err := readFrame(c)
+	if err != nil || len(loginAck) != 1 || loginAck[0] != 0x03 {
 		return false
 	}
-	finishID, ok := reg.PacketID("configuration", "toClient", "finish_configuration")
-	if !ok {
-		return false
+	finishID := byte(0x02)
+	if protocol >= 766 {
+		finishID = 0x03
 	}
-	payload := appendVarint(nil, int(finishID))
-	writeFrame(c, payload)
-	deadline := time.Now().Add(3 * time.Second)
-	_ = c.SetReadDeadline(deadline)
-	defer c.SetReadDeadline(time.Time{})
-	ackID, ok := reg.PacketID("configuration", "toServer", "finish_configuration")
-	if !ok {
-		return false
-	}
+	writeFrame(c, []byte{finishID})
 	for {
 		frame, err := readFrame(c)
 		if err != nil || len(frame) == 0 {
 			return false
 		}
-		if s.OnServerboundFrame != nil {
-			s.OnServerboundFrame(c, frame)
+		if s.OnConfigurationFrame != nil {
+			s.OnConfigurationFrame(c, frame)
 		}
-		got, n := consumeVarint(frame)
-		if n > 0 && int32(got) == ackID {
-			return true
+		if frame[0] == finishID {
+			return len(frame) == 1
 		}
 	}
 }
 
+// doForgeHandshake 发 S2CModList 登录请求并验证应答。false=连接失败终止。
 func (s *MockServer) doForgeHandshake(c net.Conn) bool {
 	pkt := buildForgeModListRequest()
 	writeFrame(c, pkt)
@@ -201,7 +198,25 @@ func (s *MockServer) doForgeHandshake(c net.Conn) bool {
 	return true
 }
 
-func (s *MockServer) loop(c net.Conn) {
+// playKeepAliveID 独立于客户端注册表，防止现代协议误收 763 版心跳包。
+func playKeepAliveID(protocol int32) byte {
+	switch {
+	case protocol >= 773:
+		return 0x2b
+	case protocol >= 770:
+		return 0x26
+	case protocol >= 768:
+		return 0x27
+	case protocol >= 766:
+		return 0x26
+	case protocol >= 764:
+		return 0x24
+	default:
+		return 0x23
+	}
+}
+
+func (s *MockServer) loop(c net.Conn, protocol int32) {
 	ka := time.NewTicker(5 * time.Second)
 	defer ka.Stop()
 	var noiseTick *time.Ticker
@@ -265,7 +280,7 @@ func (s *MockServer) loop(c net.Conn) {
 			modPing = nil
 			modTimeout = nil
 		case <-ka.C:
-			kb := []byte{0x23}
+			kb := []byte{playKeepAliveID(protocol)}
 			var v [8]byte
 			binary.BigEndian.PutUint64(v[:], uint64(time.Now().UnixMilli()))
 			kb = append(kb, v[:]...)

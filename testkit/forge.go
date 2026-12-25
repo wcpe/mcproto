@@ -6,7 +6,7 @@ package testkit
 
 // buildForgeModListRequest 构造 login_plugin_request：
 // id 0x04 + messageId varint + channel "fml:loginwrapper" +
-// wrapper(resloc fml:handshake + varint index + S2CModList body)
+// wrapper(目标通道 fml:handshake + 消息体 VarInt 字节长度 + S2CModList)。
 func buildForgeModListRequest() []byte {
 	var ml []byte
 	ml = append(ml, 1)       // SimpleChannel 鉴别符：S2CModList=1
@@ -49,11 +49,11 @@ func ValidateForgeReply(resp []byte) (bool, string) {
 	if len(resp) < 4 {
 		return false, "应答过短"
 	}
-	if resp[0] != 0x02 {
-		return false, "非 login_plugin_response 包"
+	if resp[0] != 0x02 || resp[1] != 1 {
+		return false, "非本次登录请求的应答"
 	}
-	off := 2 // id + messageId（小值各一字节 varint）
-	if resp[off] == 0 {
+	off := 2 // 请求固定使用单字节的消息编号 1。
+	if resp[off] != 1 {
 		return false, "successful=false（客户端不理解握手）"
 	}
 	off++
@@ -71,10 +71,10 @@ func ValidateForgeReply(resp []byte) (bool, string) {
 		return false, "目标通道错误: " + ch
 	}
 	bodyLen, bodyN := consumeVarint(data[off2:])
-	if bodyN <= 0 || len(data) < off2+bodyN+bodyLen {
-		return false, "包裹消息体截断"
+	if bodyN <= 0 || bodyLen != len(data)-off2-bodyN {
+		return false, "包裹消息体长度不符"
 	}
-	body := data[off2+bodyN : off2+bodyN+bodyLen]
+	body := data[off2+bodyN:]
 	if len(body) < 2 {
 		return false, "modlist reply 过短"
 	}

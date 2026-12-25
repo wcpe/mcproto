@@ -12,7 +12,7 @@
 - **性能优先**：帧解码零拷贝、移动包快速路径、写合并、无每包反射——热路径编译期直连（protogen 静态生成 + 解释引擎双路径字节级一致性回归）
 - **mod 生态**：Forge FML3 完整握手状态机（真机验证）、NeoForge configuration 阶段类型化协商、Fabric 通道同步、modlist 上报与 register/brand 宣告
 - **完整登录**：离线登录全实现，正版验证支持 session join、RSA/AES 加密应答，并提供 testkit mock 验证
-- **765+ configuration 阶段**：registry_data/feature_flags/known_packs 协商穿越，新版本进游必备
+- **764+ configuration 阶段**：从 1.20.2 起在登录后处理注册表、特性和通道协商，766 起支持已知数据包选择。763（1.20.1）登录后直接进入 play。
 - **自定义通道**：custom_payload 双向收发挂点，支持 mod 自定义协议扩展
 - **testkit**：可编程假服务器基建——vanilla 登录全放行 + FML3 服务端侧，协议 mock 测试开箱即用
 
@@ -55,6 +55,8 @@ func main() {
 	// 详见 API.md 与 docs/
 }
 ```
+
+普通 Bukkit/Paper/Folia 不要求加载器握手。客户端应按目标游戏版本选择协议（如 1.21.1 为 767，1.21.11 为 774），不按加载器选协议。进入 play 后用 `modproto.PlayAnnounce` 宣告注册通道和品牌；这不表示服务端安装了模组，也不代表已完成模组专属协商。
 
 mod 客户端模拟（Forge 身份进服）：
 

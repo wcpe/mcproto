@@ -123,8 +123,18 @@ func (r LoginPluginResponse) ResponseValues() map[string]any {
 	return vals
 }
 
-// Validate 画像静态检查：modid 合法性（forge 限制小写 alphanumeric+_）。
+// Validate 检查加载器、通道分隔符与模组标识。
 func (p SimProfile) Validate() error {
+	switch p.Loader {
+	case "", LoaderForge, LoaderNeoForge, LoaderFabric:
+	default:
+		return fmt.Errorf("不支持的 mod 加载器 %q（可选 forge/fabric/neoforge）", p.Loader)
+	}
+	for _, ch := range p.Channels {
+		if strings.ContainsRune(ch, '\x00') {
+			return fmt.Errorf("通道名不能包含注册列表分隔符")
+		}
+	}
 	for _, m := range p.Mods {
 		if m.ID == "" {
 			return fmt.Errorf("mod id 为空")

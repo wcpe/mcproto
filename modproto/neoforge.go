@@ -58,7 +58,8 @@ func NewNeoForgeNegotiation(profile SimProfile) *NeoForgeNegotiationState {
 }
 
 // HandleConfigPayload configuration 阶段 custom_payload 处理。
-// 返回首个应答，多个异名应答请使用 HandleConfigPayloads。
+// 兼容调用方仅取第一条应答数据。此接口不返回通道名；发送时须使用 HandleConfigPayloads
+// 提供的目标通道，不能把异名应答直接返回给 session.ConfigHooks.OnPayload。
 func (n *NeoForgeNegotiationState) HandleConfigPayload(channel string, data []byte) (response []byte, respond bool) {
 	responses := n.HandleConfigPayloads(channel, data)
 	if len(responses) == 0 {

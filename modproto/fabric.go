@@ -34,7 +34,10 @@ func (f *FabricNegotiationState) InitialRegistration() (string, []byte) {
 func (f *FabricNegotiationState) HandleConfigPayload(channel string, data []byte) (response []byte, respond bool) {
 	switch channel {
 	case RegisterChannel:
-		f.registered = make(map[string]struct{})
+		// register 可以分批发送；只有 unregister 才撤销已注册的通道。
+		if f.registered == nil {
+			f.registered = make(map[string]struct{})
+		}
 		for _, item := range ParseChannelRegistration(data) {
 			f.registered[item] = struct{}{}
 		}
@@ -46,7 +49,7 @@ func (f *FabricNegotiationState) HandleConfigPayload(channel string, data []byte
 	return nil, false
 }
 
-// RegisteredChannels 返回最近一次服务端公告的稳定通道快照。
+// RegisteredChannels 返回所有尚未注销的通道，按名称排序。
 func (f *FabricNegotiationState) RegisteredChannels() []string {
 	channels := make([]string, 0, len(f.registered))
 	for channel := range f.registered {
