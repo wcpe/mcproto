@@ -11,7 +11,7 @@
 - **多版本一体**：763/764/765/766/767/768/769/770/771/772/773/774 全协议号内嵌 schema，注册表协商，客户端可按任意受支持版本号握手
 - **性能优先**：帧解码零拷贝、移动包快速路径、写合并、无每包反射——热路径编译期直连（protogen 静态生成 + 解释引擎双路径字节级一致性回归）
 - **mod 生态**：Forge FML3 完整握手状态机（真机验证）、NeoForge configuration 阶段类型化协商、Fabric 通道同步、modlist 上报与 register/brand 宣告
-- **完整登录**：离线模式全实现，正版验证留拖拽接口（TODO 挂点）
+- **完整登录**：离线登录全实现，正版验证支持 session join、RSA/AES 加密应答，并提供 testkit mock 验证
 - **765+ configuration 阶段**：registry_data/feature_flags/known_packs 协商穿越，新版本进游必备
 - **自定义通道**：custom_payload 双向收发挂点，支持 mod 自定义协议扩展
 - **testkit**：可编程假服务器基建——vanilla 登录全放行 + FML3 服务端侧，协议 mock 测试开箱即用

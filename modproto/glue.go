@@ -1,11 +1,10 @@
 package modproto
 
-
 // session 集成胶水：把画像转成登录插件应答闭包与进 play 首批包序列。
 
 // LoginHandler 构造 session.LoginRequest.LoginPluginHandler 闭包。
 // Forge 画像：fml:loginwrapper 请求走握手状态机应答；其余通道一律不理解。
-// Fabric/NeoForge 登录协商目前只应答空不理解（占位，TODO 完整实现）。
+// Fabric/NeoForge configuration 协商由各自 NegotiationState 处理。
 func LoginHandler(profile SimProfile) func(messageID int32, channel string, data []byte) ([]byte, bool) {
 	var forge *ForgeHandshakeState
 	if profile.Loader == LoaderForge {

@@ -9,7 +9,7 @@ package testkit
 // wrapper(resloc fml:handshake + varint index + S2CModList body)
 func buildForgeModListRequest() []byte {
 	var ml []byte
-	ml = append(ml, 1) // SimpleChannel 鉴别符：S2CModList=1
+	ml = append(ml, 1)       // SimpleChannel 鉴别符：S2CModList=1
 	ml = appendVarint(ml, 2) // mods count
 	for _, m := range []string{"minecraft", "forge"} {
 		ml = appendVarint(ml, len(m))
@@ -30,7 +30,7 @@ func buildForgeModListRequest() []byte {
 	var wrap []byte
 	wrap = appendVarint(wrap, len(ch))
 	wrap = append(wrap, ch...)
-	wrap = appendVarint(wrap, 1) // index
+	wrap = appendVarint(wrap, len(ml))
 	wrap = append(wrap, ml...)
 
 	fc := "fml:loginwrapper"
@@ -63,14 +63,18 @@ func ValidateForgeReply(resp []byte) (bool, string) {
 	}
 	slen := int(data[0])
 	off2 := 1 + slen
-	if len(data) < off2+2 {
+	if len(data) < off2+1 {
 		return false, "包裹截断"
 	}
 	ch := string(data[1:off2])
 	if ch != "fml:handshake" {
 		return false, "目标通道错误: " + ch
 	}
-	body := data[off2+1:]
+	bodyLen, bodyN := consumeVarint(data[off2:])
+	if bodyN <= 0 || len(data) < off2+bodyN+bodyLen {
+		return false, "包裹消息体截断"
+	}
+	body := data[off2+bodyN : off2+bodyN+bodyLen]
 	if len(body) < 2 {
 		return false, "modlist reply 过短"
 	}

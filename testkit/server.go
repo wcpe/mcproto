@@ -7,6 +7,8 @@ import (
 	"net"
 	"sync/atomic"
 	"time"
+
+	"github.com/wcpe/mcproto/version"
 )
 
 // MockServer 可编程假服务器：离线登录全放行 + keepalive + 可选噪声流量
@@ -21,6 +23,10 @@ type MockServer struct {
 	// OnlineMode 模拟正版验证：RSA 加密请求、校验应答、AES/CFB8 密文。
 	// 协议布局按 763 钉版（无 shouldAuthenticate 字段）。
 	OnlineMode bool
+	// Configuration 模拟普通 Paper/Folia 的 configuration 阶段：
+	// 764+ 登录成功后下发 finish_configuration，不主动发 Forge/NeoForge 握手。
+	// 用于验证 mod 客户端画像对 vanilla 服务端的兼容，而非模拟 mod 服务端。
+	Configuration bool
 	// OnSessionJoin 客户端完成 session join 时回调 serverId 哈希
 	// （假服务器在此替代 Mojang session server 的角色）。
 	OnSessionJoin func(serverHash string)
@@ -35,16 +41,16 @@ type MockServer struct {
 	// OnServerboundFrame 通用上行帧观察钩子（byte-level 行为断言通道）。
 	// 在帧消费循环内同步调用——实现方不得阻塞。
 	OnServerboundFrame func(conn net.Conn, frame []byte)
-	OnModValidation func(conn net.Conn, pass bool, detail string)
+	OnModValidation    func(conn net.Conn, pass bool, detail string)
 
-	ln          net.Listener
-	forgePass   atomic.Int64
-	forgeFail   atomic.Int64
-	modPass     atomic.Int64
-	modFail     atomic.Int64
+	ln             net.Listener
+	forgePass      atomic.Int64
+	forgeFail      atomic.Int64
+	modPass        atomic.Int64
+	modFail        atomic.Int64
 	encryptionPass atomic.Int64
 	encryptionFail atomic.Int64
-	connections atomic.Int64
+	connections    atomic.Int64
 }
 
 // ModStats mod 内容验证计数。
@@ -92,9 +98,11 @@ func (s *MockServer) Close() error {
 
 func (s *MockServer) handle(c net.Conn) {
 	defer c.Close()
-	if _, err := readFrame(c); err != nil { // handshake
+	handshake, err := readFrame(c)
+	if err != nil { // handshake
 		return
 	}
+	protocol := protocolFromHandshake(handshake)
 	if _, err := readFrame(c); err != nil { // login start
 		return
 	}
@@ -120,10 +128,60 @@ func (s *MockServer) handle(c net.Conn) {
 	body = appendVarint(body, 0)
 	writeFrame(c, body)
 
+	if s.Configuration && protocol >= 764 {
+		if !s.traverseConfiguration(c, protocol) {
+			return
+		}
+	}
 	s.loop(c)
 }
 
 // doForgeHandshake 发 S2CModList 登录请求并验证应答。false=连接失败终止。
+func protocolFromHandshake(frame []byte) int32 {
+	_, n := consumeVarint(frame) // handshake packet id
+	if n <= 0 || n >= len(frame) {
+		return 0
+	}
+	value, n := consumeVarint(frame[n:])
+	if n <= 0 {
+		return 0
+	}
+	return int32(value)
+}
+
+func (s *MockServer) traverseConfiguration(c net.Conn, protocol int32) bool {
+	reg, err := version.NewRegistry().Load(protocol)
+	if err != nil {
+		return false
+	}
+	finishID, ok := reg.PacketID("configuration", "toClient", "finish_configuration")
+	if !ok {
+		return false
+	}
+	payload := appendVarint(nil, int(finishID))
+	writeFrame(c, payload)
+	deadline := time.Now().Add(3 * time.Second)
+	_ = c.SetReadDeadline(deadline)
+	defer c.SetReadDeadline(time.Time{})
+	ackID, ok := reg.PacketID("configuration", "toServer", "finish_configuration")
+	if !ok {
+		return false
+	}
+	for {
+		frame, err := readFrame(c)
+		if err != nil || len(frame) == 0 {
+			return false
+		}
+		if s.OnServerboundFrame != nil {
+			s.OnServerboundFrame(c, frame)
+		}
+		got, n := consumeVarint(frame)
+		if n > 0 && int32(got) == ackID {
+			return true
+		}
+	}
+}
+
 func (s *MockServer) doForgeHandshake(c net.Conn) bool {
 	pkt := buildForgeModListRequest()
 	writeFrame(c, pkt)
@@ -242,8 +300,8 @@ const (
 )
 
 type modPingExpect struct {
-	id  int
-	ts  int64
+	id int
+	ts int64
 }
 
 func sendTestmodPing(c net.Conn, pingID int) *modPingExpect {
