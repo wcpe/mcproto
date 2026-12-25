@@ -47,25 +47,31 @@ func FabricConfigurationSync(channels []string) []byte {
 	return ChannelRegistration(channels)
 }
 
-// NeoForgeNegotiationState NeoForge configuration 协商状态（1.20.2+ 现代形态）。
-// 现状诚实声明：NeoForge 在 configuration 阶段用 neoforge: 前缀通道做
-// 网络协商（payload 类型化：ModVersions/ChannelVersions/RegistryList 等），
-// 格式以官方 NeoForge 源码 NetworkRegistration 为权威。
-// 当前实现为结构占位：能正确消费与沉默（vanilla 兼容姿态），
-// 完整应答需对照官方 payload 编解码逐类型实现——登记为后续工作。
+// NeoForgeNegotiationState NeoForge configuration 协商状态（1.20.2+）。
 type NeoForgeNegotiationState struct {
-	profile SimProfile
+	negotiator *NeoForgeNegotiator
 }
 
 // NewNeoForgeNegotiation 建协商状态。
 func NewNeoForgeNegotiation(profile SimProfile) *NeoForgeNegotiationState {
-	return &NeoForgeNegotiationState{profile: profile}
+	return &NeoForgeNegotiationState{negotiator: NewNeoForgeNegotiator(profile)}
 }
 
 // HandleConfigPayload configuration 阶段 custom_payload 处理。
-// 返回应答负载与是否应答。当前语义：消费观察、沉默不应答——
-// 沉默在 NeoForge 语义下等于 vanilla 客户端，服务器按兼容路径继续，
-// 是未实现完整协商前最诚实的兼容姿态。
+// 兼容调用方仅取第一条应答数据。此接口不返回通道名；发送时须使用 HandleConfigPayloads
+// 提供的目标通道，不能把异名应答直接返回给 session.ConfigHooks.OnPayload。
 func (n *NeoForgeNegotiationState) HandleConfigPayload(channel string, data []byte) (response []byte, respond bool) {
-	return nil, false
+	responses := n.HandleConfigPayloads(channel, data)
+	if len(responses) == 0 {
+		return nil, false
+	}
+	return responses[0].Data, true
+}
+
+// HandleConfigPayloads 返回 NeoForge 协商器生成的全部异名通道应答。
+func (n *NeoForgeNegotiationState) HandleConfigPayloads(channel string, data []byte) []NeoForgeResponse {
+	if n == nil || n.negotiator == nil {
+		return nil
+	}
+	return n.negotiator.HandlePayload(channel, data)
 }

@@ -226,11 +226,56 @@ func ParseForgeModListReply(body []byte) (ForgeModList, error) {
 	return out, nil
 }
 
-// HandleForgePlayPayload play 态 fml:handshake 负载处理（最小实现）。
-// 登录态握手完成后 play 态通道上通常只有 mod 自定义流量；
-// 返回 (应答负载, 是否认识此包)。nil 应答=消费但不回包。
+// ForgePlayHandshakeState play 态 FML3 握手状态。
+type ForgePlayHandshakeState struct {
+	profile SimProfile
+}
+
+// NewForgePlayHandshake 创建 Forge play 阶段握手状态。
+func NewForgePlayHandshake(profile SimProfile) *ForgePlayHandshakeState {
+	return &ForgePlayHandshakeState{profile: profile}
+}
+
+// Handle 消费未包裹的 fml:handshake play 负载并返回客户端应答。
+func (s *ForgePlayHandshakeState) Handle(data []byte) ([]byte, bool) {
+	r := wire.NewReader(data)
+	discrim := int(r.VarInt())
+	if r.Err() != nil {
+		return nil, false
+	}
+	switch discrim {
+	case forgeMsgS2CModList:
+		modList, err := ParseForgeModList(r.Rest())
+		if err != nil {
+			return nil, false
+		}
+		mods := make([]string, 0, len(s.profile.Mods))
+		for _, mod := range s.profile.Mods {
+			mods = append(mods, mod.ID)
+		}
+		channels := map[string]string{}
+		for channel, version := range modList.Channels {
+			channels[channel] = version
+		}
+		channels[ForgeHandshakeChannel] = "FML3"
+		channels[ForgePlayChannel] = "FML3"
+		out := wire.NewWriterCap(len(data) + 32)
+		out.VarInt(forgeMsgC2SModListReply)
+		out.Write(EncodeForgeModListReply(mods, channels, nil))
+		return out.Bytes(), true
+	case forgeMsgS2CRegistry, forgeMsgS2CConfigData:
+		out := wire.NewWriterCap(2)
+		out.VarInt(forgeMsgC2SAcknowledge)
+		return out.Bytes(), true
+	case forgeMsgS2CModData, forgeMsgC2SAcknowledge:
+		return nil, true
+	default:
+		return nil, false
+	}
+}
+
+// HandleForgePlayPayload play 态 fml:handshake 负载处理。
+// 返回应答负载和是否识别。nil 应答表示消费但不回包。
 func HandleForgePlayPayload(profile SimProfile, data []byte) ([]byte, bool) {
-	// TODO(forge-play): play 态 handshake 通道消息类型少且无强制应答，
-	// 压测哑实现全部消费不回包。
-	return nil, true
+	return NewForgePlayHandshake(profile).Handle(data)
 }

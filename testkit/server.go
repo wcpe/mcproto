@@ -21,6 +21,10 @@ type MockServer struct {
 	// OnlineMode 模拟正版验证：RSA 加密请求、校验应答、AES/CFB8 密文。
 	// 协议布局按 763 钉版（无 shouldAuthenticate 字段）。
 	OnlineMode bool
+	// Configuration 模拟普通 Paper/Folia 的 configuration 阶段：
+	// 764+ 登录成功后下发 finish_configuration，不主动发 Forge/NeoForge 握手。
+	// 用于验证 mod 客户端画像对 vanilla 服务端的兼容，而非模拟 mod 服务端。
+	Configuration bool
 	// OnSessionJoin 客户端完成 session join 时回调 serverId 哈希
 	// （假服务器在此替代 Mojang session server 的角色）。
 	OnSessionJoin func(serverHash string)
@@ -31,20 +35,20 @@ type MockServer struct {
 	// 包 id 按协议 763（1.20.1）手工钉死——与 keepalive 0x23 同款纪律。
 	ModContent bool
 	// OnModValidation mod 内容验证结果回调。
-
-	// OnServerboundFrame 通用上行帧观察钩子（byte-level 行为断言通道）。
-	// 在帧消费循环内同步调用——实现方不得阻塞。
-	OnServerboundFrame func(conn net.Conn, frame []byte)
 	OnModValidation func(conn net.Conn, pass bool, detail string)
+	// OnConfigurationFrame 观察配置阶段上行帧，避免与 play 阶段的同号包混淆。
+	OnConfigurationFrame func(conn net.Conn, frame []byte)
+	// OnServerboundFrame 只观察 play 阶段上行帧。观察回调在读循环内同步调用，不得阻塞。
+	OnServerboundFrame func(conn net.Conn, frame []byte)
 
-	ln          net.Listener
-	forgePass   atomic.Int64
-	forgeFail   atomic.Int64
-	modPass     atomic.Int64
-	modFail     atomic.Int64
+	ln             net.Listener
+	forgePass      atomic.Int64
+	forgeFail      atomic.Int64
+	modPass        atomic.Int64
+	modFail        atomic.Int64
 	encryptionPass atomic.Int64
 	encryptionFail atomic.Int64
-	connections atomic.Int64
+	connections    atomic.Int64
 }
 
 // ModStats mod 内容验证计数。
@@ -92,7 +96,12 @@ func (s *MockServer) Close() error {
 
 func (s *MockServer) handle(c net.Conn) {
 	defer c.Close()
-	if _, err := readFrame(c); err != nil { // handshake
+	handshake, err := readFrame(c)
+	if err != nil { // handshake
+		return
+	}
+	protocol := protocolFromHandshake(handshake)
+	if s.Configuration && (protocol < 763 || protocol > 774) {
 		return
 	}
 	if _, err := readFrame(c); err != nil { // login start
@@ -118,9 +127,55 @@ func (s *MockServer) handle(c net.Conn) {
 	body = appendVarint(body, len(name))
 	body = append(body, name...)
 	body = appendVarint(body, 0)
+	// 只有 1.20.5 至 1.21.1 的登录成功包带严格错误处理标记。
+	if protocol == 766 || protocol == 767 {
+		body = append(body, 0)
+	}
 	writeFrame(c, body)
 
-	s.loop(c)
+	if s.Configuration && protocol >= 764 && !s.traverseConfiguration(c, protocol) {
+		return
+	}
+	s.loop(c, protocol)
+}
+
+func protocolFromHandshake(frame []byte) int32 {
+	id, n := consumeVarint(frame)
+	if n <= 0 || id != 0 {
+		return 0
+	}
+	value, n := consumeVarint(frame[n:])
+	if n <= 0 {
+		return 0
+	}
+	return int32(value)
+}
+
+func (s *MockServer) traverseConfiguration(c net.Conn, protocol int32) bool {
+	_ = c.SetDeadline(time.Now().Add(5 * time.Second))
+	defer c.SetDeadline(time.Time{})
+	// 766 起登录确认和配置完成确认的包号都是 0x03，必须分阶段分别读取。
+	loginAck, err := readFrame(c)
+	if err != nil || len(loginAck) != 1 || loginAck[0] != 0x03 {
+		return false
+	}
+	finishID := byte(0x02)
+	if protocol >= 766 {
+		finishID = 0x03
+	}
+	writeFrame(c, []byte{finishID})
+	for {
+		frame, err := readFrame(c)
+		if err != nil || len(frame) == 0 {
+			return false
+		}
+		if s.OnConfigurationFrame != nil {
+			s.OnConfigurationFrame(c, frame)
+		}
+		if frame[0] == finishID {
+			return len(frame) == 1
+		}
+	}
 }
 
 // doForgeHandshake 发 S2CModList 登录请求并验证应答。false=连接失败终止。
@@ -143,7 +198,25 @@ func (s *MockServer) doForgeHandshake(c net.Conn) bool {
 	return true
 }
 
-func (s *MockServer) loop(c net.Conn) {
+// playKeepAliveID 独立于客户端注册表，防止现代协议误收 763 版心跳包。
+func playKeepAliveID(protocol int32) byte {
+	switch {
+	case protocol >= 773:
+		return 0x2b
+	case protocol >= 770:
+		return 0x26
+	case protocol >= 768:
+		return 0x27
+	case protocol >= 766:
+		return 0x26
+	case protocol >= 764:
+		return 0x24
+	default:
+		return 0x23
+	}
+}
+
+func (s *MockServer) loop(c net.Conn, protocol int32) {
 	ka := time.NewTicker(5 * time.Second)
 	defer ka.Stop()
 	var noiseTick *time.Ticker
@@ -207,7 +280,7 @@ func (s *MockServer) loop(c net.Conn) {
 			modPing = nil
 			modTimeout = nil
 		case <-ka.C:
-			kb := []byte{0x23}
+			kb := []byte{playKeepAliveID(protocol)}
 			var v [8]byte
 			binary.BigEndian.PutUint64(v[:], uint64(time.Now().UnixMilli()))
 			kb = append(kb, v[:]...)
@@ -242,8 +315,8 @@ const (
 )
 
 type modPingExpect struct {
-	id  int
-	ts  int64
+	id int
+	ts int64
 }
 
 func sendTestmodPing(c net.Conn, pingID int) *modPingExpect {

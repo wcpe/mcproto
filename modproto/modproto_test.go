@@ -130,6 +130,18 @@ func TestSimProfileValidate(t *testing.T) {
 	if err := bad.Validate(); err == nil {
 		t.Errorf("非法 modid 未检出")
 	}
+	for _, loader := range []LoaderKind{LoaderFabric, LoaderForge, LoaderNeoForge} {
+		if err := (SimProfile{Loader: loader, Channels: []string{"test:sync"}}).Validate(); err != nil {
+			t.Errorf("合法画像 %s 误报: %v", loader, err)
+		}
+	}
+	if err := (SimProfile{Channels: []string{"test:sync\x00other:channel"}}).Validate(); err == nil {
+		t.Error("单个通道名不得包含注册分隔符")
+	}
+	unknown := SimProfile{Loader: LoaderKind("quilt")}
+	if err := unknown.Validate(); err == nil {
+		t.Errorf("未知加载器未检出")
+	}
 }
 
 func TestChannelsForLoader(t *testing.T) {
