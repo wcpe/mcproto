@@ -5,6 +5,7 @@
 [![Go Reference](https://pkg.go.dev/badge/github.com/wcpe/mcproto.svg)](https://pkg.go.dev/github.com/wcpe/mcproto)
 [![Release](https://img.shields.io/github/v/release/wcpe/mcproto)](https://github.com/wcpe/mcproto/releases)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![Security](https://img.shields.io/badge/security-policy-blue)](SECURITY.md)
 
 ## 特性
 
@@ -15,6 +16,10 @@
 - **764+ configuration 阶段**：从 1.20.2 起在登录后处理注册表、特性和通道协商，766 起支持已知数据包选择。763（1.20.1）登录后直接进入 play。
 - **自定义通道**：custom_payload 双向收发挂点，支持 mod 自定义协议扩展
 - **testkit**：可编程假服务器基建——vanilla 登录全放行 + FML3 服务端侧，协议 mock 测试开箱即用
+
+## 项目边界
+
+mcproto 负责协议底层、连接状态、版本数据、加载器协商和协议级 testkit。bot 生命周期、压测编排、场景调度、GUI 和服务端业务判定属于上层应用。客户端收到写入成功不能替代服务端对业务结果的判定。
 
 ## 安装
 
@@ -70,9 +75,17 @@ req := session.LoginRequest{
 
 完整 API 面见 [API.md](API.md)，架构与新版本接入流程见 [docs/](docs/)。
 
+## 文档与协作
+
+- [文档索引](docs/README.md)
+- [贡献指南](CONTRIBUTING.md)
+- [安全政策](SECURITY.md)
+- [支持说明](SUPPORT.md)
+- [变更记录](CHANGELOG.md)
+
 ## 版本与发布
 
-手动发布：在 Actions 手动运行 `release` 工作流，按上一 tag 以来的 Conventional Commits 推导 SemVer——`feat` 升 minor、`fix`/`perf` 升 patch、其余类型不发声，打 tag + 创建 GitHub Release。合并 PR 不再自动发版。消费方 `go.mod` 钉版本号即可。
+手动发布：在 Actions 手动运行 `release` 工作流，按上一 tag 以来的 Conventional Commits 推导 SemVer。`feat` 升 minor，`fix` 和 `perf` 升 patch，其余类型不发版，打 tag 并创建 GitHub Release。合并 PR 不会自动发版。消费方应在 `go.mod` 中固定版本号。
 
 ## 真实验证矩阵
 
@@ -80,6 +93,8 @@ req := session.LoginRequest{
 - NeoForge 21.1.x：configuration 协商 + 进游
 - Paper 1.21.11（协议 774）：最新版进游 + 30 bot 规模在线
 - 字节级：12 版本 schema 往返一致性回归 + 覆盖审计零盲区
+
+当前稳定版本是 [v0.13.0](https://github.com/wcpe/mcproto/releases/tag/v0.13.0)。协议支持范围和新增版本接入方式以 [变更记录](CHANGELOG.md) 与[版本接入文档](docs/new-version-onboarding.md)为准。
 
 ## License
 
