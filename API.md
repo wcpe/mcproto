@@ -16,7 +16,7 @@
 ### 从包名到会话
 
 - [离线查包](README.md#五分钟上手)使用 `version.Resolve` 和 `Registry.Load`。查表时同时指定状态、方向和名称。`toServer` 是上行，`toClient` 是下行。
-- [本机会话示例](docs/session.md)演示登录、配置、play 发送和资源释放。长期连接需要调用方驱动读取与分派。入站自定义消息可通过 `VersionedConn.OnCustomPayload` 处理，出站使用 `SendCustomPayload`。
+- [本机会话示例](docs/session/README.md)演示登录、配置、play 发送和资源释放。长期连接需要调用方驱动读取与分派。入站自定义消息可通过 `VersionedConn.OnCustomPayload` 处理，出站使用 `SendCustomPayload`。
 - [原版操作](session/vanilla.go)和[常用动作](session/actions.go)提供协议封装。业务状态、动作调度与重试由调用方负责。
 
 ## 静态编解码和内部边界

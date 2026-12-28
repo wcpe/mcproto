@@ -4,9 +4,9 @@
 
 | 现象 | 先检查 |
 | --- | --- |
-| 无法装载版本 | 对照[版本表](docs/new-version-onboarding.md#版本对照)。用 `go list -m github.com/wcpe/mcproto` 检查实际模块版本，用 `go env GOWORK` 排查本地替换 |
+| 无法装载版本 | 对照[版本表](docs/protocol/new-version-onboarding.md#版本对照)。用 `go list -m github.com/wcpe/mcproto` 检查实际模块版本，用 `go env GOWORK` 排查本地替换 |
 | 包 ID 不符或查询为空 | 同时核对协议号、状态和方向。参考[离线查包](README.md#五分钟上手)。静态表还需导入目标生成包，见 [API](API.md) |
-| 登录后卡住或被踢出 | 区分登录成功和配置完成。764 起需处理配置流程，进入 play 后需持续读取并处理心跳和传送。先跑[本机示例](docs/session.md) |
+| 登录后卡住或被踢出 | 区分登录成功和配置完成。764 起需处理配置流程，进入 play 后需持续读取并处理心跳和传送。先跑[本机示例](docs/session/README.md) |
 | 画像生效但收不到模组消息 | 区分品牌宣告、通道注册与加载器握手，检查服务端是否实现该插件通道及消息格式 |
 | 需要控制机器人动作或判断业务成功 | 机器人操作见 [mcbot](https://github.com/wcpe/mcbot)，插件效果以服务端可观察结果为准 |
 

@@ -1,12 +1,18 @@
+---
+slug: /release
+sidebar_label: 发布与回退
+sidebar_position: 1
+---
+
 # 手动发布和回退
 
-mcproto 通过 Git 标签提供 Go 模块，通过 GitHub Release 发布说明。工作流没有 npm 包、容器镜像或 mcbot 的二进制分发步骤。[release.yml](../.github/workflows/release.yml) 仅响应 `workflow_dispatch`，合并 PR、推送主线均不会启动发布。
+mcproto 通过 Git 标签提供 Go 模块，通过 GitHub Release 发布说明。工作流没有 npm 包、容器镜像或 mcbot 的二进制分发步骤。[release.yml](../../.github/workflows/release.yml) 仅响应 `workflow_dispatch`，合并 PR、推送主线均不会启动发布。
 
 ## 发布前检查
 
 1. 维护者选择 `main` 上已验收的提交，确认工作区、目标提交和可达标签。**该工作流没有预演模式，也没有限定只能选择主线的判断**。不要为测试文档或查看版本号而触发。
-2. 按[贡献指南](../CONTRIBUTING.md)执行本地检查。协议变化按[版本接入流程](new-version-onboarding.md)做跨版本字节对照和受影响环境的验证。工作流自身不执行这些测试。
-3. 核对 [API](../API.md)、[变更记录](../CHANGELOG.md)的 Unreleased 段、迁移说明和依赖范围。确认最近标签符合 `vX.Y.Z`，尤其注意非正式标签或分支历史对选取结果的影响。
+2. 按[贡献指南](../../CONTRIBUTING.md)执行本地检查。协议变化按[版本接入流程](../protocol/new-version-onboarding.md)做跨版本字节对照和受影响环境的验证。工作流自身不执行这些测试。
+3. 核对 [API](../../API.md)、[变更记录](../../CHANGELOG.md)的 Unreleased 段、迁移说明和依赖范围。确认最近标签符合 `vX.Y.Z`，尤其注意非正式标签或分支历史对选取结果的影响。
 
 在有完整标签和提交历史的检出目录中，可只读检查当前提交的基线及标题。
 

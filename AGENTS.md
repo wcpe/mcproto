@@ -5,8 +5,8 @@ mcproto 为 Minecraft Java 版提供 Go 协议库。它负责版本数据、sche
 ## 开始工作
 
 1. 执行 `git status --short --branch` 和 `go env GOWORK`，确认分支、已有改动和本地工作区依赖。保留他人的工作，限定本次修改范围。
-2. 阅读 [.claude/rules/](.claude/rules/) 下的全部规则、[包边界](docs/CONVENTIONS.md)、[贡献指南](CONTRIBUTING.md)和[安全政策](SECURITY.md)。
-3. 改导出符号先核对 [API.md](API.md)。改协议版本按[接入流程](docs/new-version-onboarding.md)同时检查数据、别名、生成代码和会话分支。
+2. 阅读 [.claude/rules/](.claude/rules/) 下的全部规则、[包边界](docs/development/CONVENTIONS.md)、[贡献指南](CONTRIBUTING.md)和[安全政策](SECURITY.md)。
+3. 改导出符号先核对 [API.md](API.md)。改协议版本按[接入流程](docs/protocol/new-version-onboarding.md)同时检查数据、别名、生成代码和会话分支。
 
 ## 实现与测试
 
@@ -26,4 +26,4 @@ go test -count=1 ./...
 
 - 同步[使用文档](docs/README.md)和[变更记录](CHANGELOG.md)。只在正式标签确定后填写版本号。
 - 过程日志、抓包、截图和报告放在 `.tmp/` 或仓库外。检查暂存差异、链接和隐私，列明运行过的命令、结果和未覆盖范围。
-- 注释和提交说明使用中文。提交、推送、PR、合并及发布按当前授权范围执行。[发布工作流](docs/release.md)手动触发且没有预演模式。
+- 注释和提交说明使用中文。提交、推送、PR、合并及发布按当前授权范围执行。[发布工作流](docs/releases/release.md)手动触发且没有预演模式。

@@ -1,6 +1,6 @@
 # mcproto
 
-[中文文档](https://wcpe.github.io/mcproto/) · [快速上手](https://wcpe.github.io/mcproto/#五分钟上手) · [变更记录](CHANGELOG.md)
+[中文文档](https://mcproto.wcpe.top/) · [快速上手](https://mcproto.wcpe.top/#五分钟上手) · [变更记录](CHANGELOG.md)
 
 [![Go Reference](https://pkg.go.dev/badge/github.com/wcpe/mcproto.svg)](https://pkg.go.dev/github.com/wcpe/mcproto)
 [![Release](https://img.shields.io/github/v/release/wcpe/mcproto)](https://github.com/wcpe/mcproto/releases)
@@ -46,13 +46,13 @@ func main() {
 }
 ```
 
-执行 `go run .`，预期输出 `protocol=767 custom_payload=0x12`。编号随协议、状态和方向变化。下一步按[本机会话示例](docs/session.md)登录回环测试服，让服务端独立观察第一条游戏消息。
+执行 `go run .`，预期输出 `protocol=767 custom_payload=0x12`。编号随协议、状态和方向变化。下一步按[本机会话示例](docs/session/README.md)登录回环测试服，让服务端独立观察第一条游戏消息。
 
 ## 版本与能力
 
 | 需要做什么 | 入口 |
 | --- | --- |
-| 选择协议 | [版本表](docs/new-version-onboarding.md#版本对照)覆盖 763 至 774 共 12 个协议号。`version.Resolve` 支持精确游戏版本和协议号 |
+| 选择协议 | [版本表](docs/protocol/new-version-onboarding.md#版本对照)覆盖 763 至 774 共 12 个协议号。`version.Resolve` 支持精确游戏版本和协议号 |
 | 登录和收发数据 | `session` 负责帧、压缩、登录和会话，支持离线模式以及通过在线认证回调完成 session join 和加密登录 |
 | 处理配置阶段 | 763 登录后直接进入 play，764（1.20.2）起进入 configuration，766 起支持已知数据包选择 |
 | 对接加载器与插件 | `modproto` 提供 Forge FML3、NeoForge 配置协商和 Fabric 通道管理。`session` 负责传输 `custom_payload` |
@@ -62,6 +62,6 @@ func main() {
 
 ## 文档与协作
 
-- [公开 API](API.md) · [会话与加载器](docs/session.md) · [接入新版本](docs/new-version-onboarding.md) · [文档索引](docs/README.md)
-- [变更记录](CHANGELOG.md) · [手动发布与回退](docs/release.md) · [使用支持](SUPPORT.md)
+- [公开 API](API.md) · [会话与加载器](docs/session/README.md) · [接入新版本](docs/protocol/new-version-onboarding.md) · [文档索引](docs/README.md)
+- [变更记录](CHANGELOG.md) · [手动发布与回退](docs/releases/release.md) · [使用支持](SUPPORT.md)
 - [贡献指南](CONTRIBUTING.md) · [行为准则](CODE_OF_CONDUCT.md) · [私密安全报告](SECURITY.md) · [MIT 许可证](LICENSE)

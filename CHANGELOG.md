@@ -4,13 +4,13 @@
 
 ## Unreleased
 
-暂无新的已合并协议变更。
+- [文档站](https://mcproto.wcpe.top/) 迁移到 Docusaurus，按功能目录自动生成侧边栏，保留原有页面地址和标题锚点，支持中英文搜索和直达 [mcbot 文档](https://mcbot.wcpe.top/)。
 
 ## [v0.13.0](https://github.com/wcpe/mcproto/releases/tag/v0.13.0)（2026-12-25）
 
 - 增加 Fabric 通道注册和注销状态管理，补充 Forge FML3 游戏阶段应答及 NeoForge 配置协商，收紧加载器画像和通道参数校验。
 - 扩展 `testkit` 的登录与配置模拟，增加跨版本配置确认、上行自定义消息和 Forge 登录应答检查。普通服画像与加载器专属握手需分别验证。
-- 升级后请用 `SimProfile.Validate` 检查自定义画像，核对 Forge 请求对应的确认与静默行为。使用方法见[会话指南](docs/session.md)。
+- 升级后请用 `SimProfile.Validate` 检查自定义画像，核对 Forge 请求对应的确认与静默行为。使用方法见[会话指南](docs/session/README.md)。
 
 ## [v0.12.0](https://github.com/wcpe/mcproto/releases/tag/v0.12.0)（2026-12-24）
 
