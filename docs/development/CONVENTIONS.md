@@ -1,3 +1,9 @@
+---
+slug: /conventions
+sidebar_label: 编码规范
+sidebar_position: 1
+---
+
 # 编码与协作规范
 
 ## 提交信息
@@ -13,7 +19,7 @@
 - `genproto` 维护静态注册表和跨版本接口。`genproto/p<协议号>` 由 `cmd/protogen` 生成。
 - `session` 负责连接、状态迁移和协议操作，使用 `schema`、`genproto` 及内部读写实现。`Conn` 和 `VersionedConn` 的方法留在本包，按职责分文件。
 - `modproto` 负责加载器画像和消息协商，通过回调与会话对接。`testkit` 提供独立的测试对端。
-- 依赖保持单向，库不反向依赖 `cmd/` 或机器人应用。新增包时说明现有包无法承载的独立职责。导出边界见 [API.md](../API.md)。
+- 依赖保持单向，库不反向依赖 `cmd/` 或机器人应用。新增包时说明现有包无法承载的独立职责。导出边界见 [API.md](../../API.md)。
 
 ## 性能纪律
 

@@ -1,10 +1,16 @@
+---
+slug: /session
+sidebar_label: 会话与加载器
+sidebar_position: 1
+---
+
 # 本机会话与加载器
 
 此示例用一个进程运行客户端与回环测试服。客户端完成离线登录、配置和一次 `custom_payload` 写入。测试服通过独立的上行帧回调读取第一条 play 消息，验证连接已经进入预期阶段。
 
 ## 运行示例
 
-沿用 [README](../README.md) 的模块和固定版本，用下面的程序替换 `main.go`，然后执行 `go run .`。程序只监听系统分配的本机端口，结束时关闭连接和监听器。
+沿用 [README](../../README.md) 的模块和固定版本，用下面的程序替换 `main.go`，然后执行 `go run .`。程序只监听系统分配的本机端口，结束时关闭连接和监听器。
 
 ```go
 package main
@@ -99,11 +105,11 @@ func run() error {
 protocol=767 play=12 09 74 65 73 74 3a 73 79 6e 63 2a
 ```
 
-把版本改为 `1.20.1` 再运行。此时协议为 763，`TraverseConfiguration` 直接返回，首字节变为 `0d`。示例只对这两组已知的单字节 ID 展示偏移。通用解码需要按 VarInt 读取包 ID，用当前状态和方向选择包表。更多跨版本断言见[测试用例](../testkit/profile_test.go)。
+把版本改为 `1.20.1` 再运行。此时协议为 763，`TraverseConfiguration` 直接返回，首字节变为 `0d`。示例只对这两组已知的单字节 ID 展示偏移。通用解码需要按 VarInt 读取包 ID，用当前状态和方向选择包表。更多跨版本断言见[测试用例](../../testkit/profile_test.go)。
 
 ## 从一次收发到持续在线
 
-1. 从目标服务端配置确定游戏版本，复用版本注册表。拨号地址和握手中的主机名、端口应匹配部署方式。在线模式还需在 `LoginRequest.OnlineMode` 提供认证实现，按[安全政策](../SECURITY.md)管理凭据。
+1. 从目标服务端配置确定游戏版本，复用版本注册表。拨号地址和握手中的主机名、端口应匹配部署方式。在线模式还需在 `LoginRequest.OnlineMode` 提供认证实现，按[安全政策](../../SECURITY.md)管理凭据。
 2. 完成登录并处理相应的配置阶段。长连接需要清除示例的固定读截止时间，或按超时策略持续更新它。
 3. 持续调用 `Conn.ReadPayload`，逐个把解帧后的消息交给 `VersionedConn.HandleFrame`，检查错误和返回的 `consumed`。处理未消费的业务包。构造注册表或连接对象本身不会启动读循环。
 4. 处理断线和取消，停止写入并关闭连接。需要重连、世界状态或动作调度时可直接使用 [mcbot SDK](https://github.com/wcpe/mcbot/tree/main/bot)。
