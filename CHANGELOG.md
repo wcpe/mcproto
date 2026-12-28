@@ -4,7 +4,7 @@
 
 ## Unreleased
 
-暂无新的已合并协议变更。
+- [文档站](https://mcproto.wcpe.top/) 迁移到 Docusaurus，保留原有页面地址和标题锚点，支持中英文搜索和直达 [mcbot 文档](https://mcbot.wcpe.top/)。
 
 ## [v0.13.0](https://github.com/wcpe/mcproto/releases/tag/v0.13.0)（2026-12-25）
 

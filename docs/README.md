@@ -1,5 +1,7 @@
 # mcproto 文档
 
+[在线阅读](https://mcproto.wcpe.top/) · [mcbot 文档](https://mcbot.wcpe.top/)
+
 | 想完成的任务 | 从这里开始 |
 | --- | --- |
 | 查询版本和包 ID | [最小示例](../README.md#五分钟上手) · [版本对照](new-version-onboarding.md#版本对照) |

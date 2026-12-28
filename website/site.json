@@ -2,7 +2,7 @@
   "name": "mcproto",
   "kind": "Java 版协议库",
   "peer": "mcbot",
-  "focus": "session.html",
+  "focus": "session",
   "action": "运行本地会话",
   "jump": "五分钟上手",
   "nav": {
