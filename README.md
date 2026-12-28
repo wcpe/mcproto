@@ -1,5 +1,7 @@
 # mcproto
 
+[中文文档](https://wcpe.github.io/mcproto/) · [快速上手](https://wcpe.github.io/mcproto/#五分钟上手) · [变更记录](CHANGELOG.md)
+
 [![Go Reference](https://pkg.go.dev/badge/github.com/wcpe/mcproto.svg)](https://pkg.go.dev/github.com/wcpe/mcproto)
 [![Release](https://img.shields.io/github/v/release/wcpe/mcproto)](https://github.com/wcpe/mcproto/releases)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)

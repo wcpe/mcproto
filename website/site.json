@@ -1,0 +1,28 @@
+{
+  "name": "mcproto",
+  "kind": "Java 版协议库",
+  "peer": "mcbot",
+  "focus": "session.html",
+  "action": "运行本地会话",
+  "jump": "五分钟上手",
+  "nav": {
+    "开始使用": [
+      ["README.md", "index", "快速上手"],
+      ["docs/session.md", "session", "会话与加载器"],
+      ["API.md", "api", "Go API"],
+      ["docs/new-version-onboarding.md", "versions", "协议版本与接入"]
+    ],
+    "维护与发布": [
+      ["docs/release.md", "release", "发布与回退"],
+      ["CHANGELOG.md", "changelog", "变更记录"],
+      ["docs/CONVENTIONS.md", "conventions", "编码规范"]
+    ],
+    "社区": [
+      ["SUPPORT.md", "support", "常见问题"],
+      ["SECURITY.md", "security", "安全政策"],
+      ["CONTRIBUTING.md", "contributing", "参与贡献"],
+      ["CODE_OF_CONDUCT.md", "conduct", "行为准则"],
+      ["docs/README.md", "contents", "全部文档"]
+    ]
+  }
+}
