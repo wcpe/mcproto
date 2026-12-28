@@ -2,23 +2,18 @@
 
 ## 提交信息
 
-- 格式 `<type>(<scope>): <中文描述>`，结尾不加句号；type 用英文小写（feat/fix/refactor/docs/chore/test/build/ci/perf），scope 为包名（wire/session/schema/codec/data/packet/version/modproto）
+- 格式 `<type>(<scope>): <中文描述>`，结尾不加句号；type 用英文小写（feat/fix/refactor/docs/chore/test/build/ci/perf），scope 为包名（wire/session/schema/genproto/data/testkit/version/modproto）
 - 正文中文，空行分隔，写为什么改与改动要点
-- 禁止 AI 署名与工具水印；作者身份 wxys233 <1837019522@qq.com>
+- 禁止 AI 署名与工具水印。使用本地已配置的 Git 作者身份，不在文档中填写个人邮箱
 
 ## 分包规则
 
-- `wire`：版本无关字节层——varint、framing、压缩；不得 import 上层
-- `session`：连接与状态机；只依赖 wire/packet，不依赖具体版本 data
-- `schema`：协议 schema 格式、加载、校验、解释引擎；纯数据逻辑零网络依赖
-- `codec`：编解码执行层（解释引擎桥接 + 静态代码生成器）；生成器只放 cmd/protogen
-- `data`：内嵌版本 schema 数据，只读资产，禁止业务逻辑
-- `packet`：通用包表示与热路径强类型包；零依赖叶子包
-- `version`：版本注册表、协商、差分合并
-- `modproto`：mod 通道与加载器握手，依赖 session/packet
-- 依赖方向单向：wire ← session ← {codec, version, modproto} ← 应用方；禁止反向与环
-- 新包立项必须在 PR 描述论证：现有包为什么放不下
-- 包边界即目录；同一包内按职责分文件是 Go 惯例。`Conn`/`VersionedConn` 的方法必须留在 `session`（Go 方法接收者约束），不为其机械拆子包；仅无接收者的独立组件才考虑独立包或 `internal`
+- `internal/wire` 处理 VarInt、分帧和压缩，`internal/nbt` 处理 NBT。避免依赖会话和应用层。
+- `data` 维护内嵌定义与实体表。`schema` 解析类型、维护包表、执行解释编解码。`version` 组合二者提供版本选择与装载。
+- `genproto` 维护静态注册表和跨版本接口。`genproto/p<协议号>` 由 `cmd/protogen` 生成。
+- `session` 负责连接、状态迁移和协议操作，使用 `schema`、`genproto` 及内部读写实现。`Conn` 和 `VersionedConn` 的方法留在本包，按职责分文件。
+- `modproto` 负责加载器画像和消息协商，通过回调与会话对接。`testkit` 提供独立的测试对端。
+- 依赖保持单向，库不反向依赖 `cmd/` 或机器人应用。新增包时说明现有包无法承载的独立职责。导出边界见 [API.md](../API.md)。
 
 ## 性能纪律
 
@@ -28,7 +23,7 @@
 
 ## 测试纪律
 
-- 真实行为断言：字节级对照、真机连接验证；禁止自回声显式自欺测试
+- 真实行为断言：字节级对照、真机连接验证；禁止仅用自身编码和解码结果相互验证
 - schema 录入必须带与参考数据源的交叉对照测试
 
 ## 入库禁令

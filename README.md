@@ -1,101 +1,65 @@
 # mcproto
 
-高性能、多版本 Minecraft 协议库（Go）。数据驱动 schema 体系覆盖协议号 763-774（1.20.1 → 1.21.11 共 12 个版本），支持离线登录、mod 加载器协商（Forge FML3 / NeoForge / Fabric）与自定义通道扩展，为压测机器人、协议 mock、无头客户端等工具链提供地基。
-
 [![Go Reference](https://pkg.go.dev/badge/github.com/wcpe/mcproto.svg)](https://pkg.go.dev/github.com/wcpe/mcproto)
 [![Release](https://img.shields.io/github/v/release/wcpe/mcproto)](https://github.com/wcpe/mcproto/releases)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![Security](https://img.shields.io/badge/security-policy-blue)](SECURITY.md)
 
-## 特性
+mcproto 是 Minecraft Java 版的 Go 协议库。用它查询不同版本的包表、实现登录和配置流程、收发游戏消息，或在本机启动一个可编程的协议测试服。要直接运行无头机器人、控制动作或调度压测，请看 [mcbot](https://github.com/wcpe/mcbot)。
 
-- **多版本一体**：763/764/765/766/767/768/769/770/771/772/773/774 全协议号内嵌 schema，注册表协商，客户端可按任意受支持版本号握手
-- **性能优先**：帧解码零拷贝、移动包快速路径、写合并、无每包反射——热路径编译期直连（protogen 静态生成 + 解释引擎双路径字节级一致性回归）
-- **mod 生态**：Forge FML3 完整握手状态机（真机验证）、NeoForge configuration 阶段类型化协商、Fabric 通道同步、modlist 上报与 register/brand 宣告
-- **完整登录**：离线登录全实现，正版验证支持 session join、RSA/AES 加密应答，并提供 testkit mock 验证
-- **764+ configuration 阶段**：从 1.20.2 起在登录后处理注册表、特性和通道协商，766 起支持已知数据包选择。763（1.20.1）登录后直接进入 play。
-- **自定义通道**：custom_payload 双向收发挂点，支持 mod 自定义协议扩展
-- **testkit**：可编程假服务器基建——vanilla 登录全放行 + FML3 服务端侧，协议 mock 测试开箱即用
+## 五分钟上手
 
-## 项目边界
+使用 Go 1.22.12 或更高版本。以下示例基于 [v0.13.0](https://github.com/wcpe/mcproto/releases/tag/v0.13.0)，在空目录执行。已有模块只需执行 `go get`。
 
-mcproto 负责协议底层、连接状态、版本数据、加载器协商和协议级 testkit。bot 生命周期、压测编排、场景调度、GUI 和服务端业务判定属于上层应用。客户端收到写入成功不能替代服务端对业务结果的判定。
-
-## 安装
-
-```bash
-go get github.com/wcpe/mcproto@latest
+```sh
+go mod init example.org/mcprotodemo
+go get github.com/wcpe/mcproto@v0.13.0
 ```
 
-Go modules 原生以 git tag 为版本，公开仓由 proxy.golang.org 自动索引，无需任何额外 registry。
-
-## 最小用例
+将下面的程序保存为 `main.go`。它从内嵌数据中查询 1.21.1 的上行自定义消息编号，无需账号或游戏服务器。
 
 ```go
 package main
 
 import (
-	"time"
+	"fmt"
 
-	"github.com/wcpe/mcproto/session"
 	"github.com/wcpe/mcproto/version"
 )
 
 func main() {
-	c, err := session.Dial("127.0.0.1:25565", 5*time.Second, 64)
+	protocol, ok := version.Resolve("1.21.1")
+	if !ok {
+		panic("不支持的游戏版本")
+	}
+	reg, err := version.NewRegistry().Load(protocol)
 	if err != nil {
 		panic(err)
 	}
-	_, err = session.PerformHandshakeAndLogin(c, session.LoginRequest{
-		ProtocolVersion: 763, // 1.20.1
-		Address:         "127.0.0.1",
-		Port:            25565,
-		Username:        "testbot",
-	})
-	if err != nil {
-		panic(err)
+	id, ok := reg.PacketID("play", "toServer", "custom_payload")
+	if !ok {
+		panic("未找到上行自定义消息")
 	}
-	// 进入 play 态——版本无关会话层接管 keepalive/传送确认
-	_ = version.NewRegistry()
-	// 详见 API.md 与 docs/
+	fmt.Printf("protocol=%d custom_payload=%#x\n", protocol, id)
 }
 ```
 
-普通 Bukkit/Paper/Folia 不要求加载器握手。客户端应按目标游戏版本选择协议（如 1.21.1 为 767，1.21.11 为 774），不按加载器选协议。进入 play 后用 `modproto.PlayAnnounce` 宣告注册通道和品牌；这不表示服务端安装了模组，也不代表已完成模组专属协商。
+执行 `go run .`，预期输出 `protocol=767 custom_payload=0x12`。编号随协议、状态和方向变化。下一步按[本机会话示例](docs/session.md)登录回环测试服，让服务端独立观察第一条游戏消息。
 
-mod 客户端模拟（Forge 身份进服）：
+## 版本与能力
 
-```go
-req := session.LoginRequest{
-	// ...
-	AddressSuffix:      "\x00FML3\x00", // forge 客户端身份标记
-	LoginPluginHandler: modproto.LoginHandler(profile),
-}
-```
+| 需要做什么 | 入口 |
+| --- | --- |
+| 选择协议 | [版本表](docs/new-version-onboarding.md#版本对照)覆盖 763 至 774 共 12 个协议号。`version.Resolve` 支持精确游戏版本和协议号 |
+| 登录和收发数据 | `session` 负责帧、压缩、登录和会话，支持离线模式以及通过在线认证回调完成 session join 和加密登录 |
+| 处理配置阶段 | 763 登录后直接进入 play，764（1.20.2）起进入 configuration，766 起支持已知数据包选择 |
+| 对接加载器与插件 | `modproto` 提供 Forge FML3、NeoForge 配置协商和 Fabric 通道管理。`session` 负责传输 `custom_payload` |
+| 实现协议工具 | `schema` 解释协议数据，`genproto` 提供静态生成的编解码器，[testkit](testkit/) 提供可编程的测试对端 |
 
-完整 API 面见 [API.md](API.md)，架构与新版本接入流程见 [docs/](docs/)。
+普通 Bukkit、Paper 或 Folia 可以接收品牌和通道宣告。加载器画像不安装模组，是否发生专属协商取决于服务端请求。要验证插件业务结果，请使用真实服务器和服务端断言。协议层的发送成功只说明客户端写入过程正常。
 
 ## 文档与协作
 
-- [文档索引](docs/README.md)
-- [贡献指南](CONTRIBUTING.md)
-- [安全政策](SECURITY.md)
-- [支持说明](SUPPORT.md)
-- [变更记录](CHANGELOG.md)
-
-## 版本与发布
-
-手动发布：在 Actions 手动运行 `release` 工作流，按上一 tag 以来的 Conventional Commits 推导 SemVer。`feat` 升 minor，`fix` 和 `perf` 升 patch，其余类型不发版，打 tag 并创建 GitHub Release。合并 PR 不会自动发版。消费方应在 `go.mod` 中固定版本号。
-
-## 真实验证矩阵
-
-- Forge 1.20.1（forge-47.3.0）：FML3 握手全序列 + play 宣告，服务器日志 Handshake complete 实证
-- NeoForge 21.1.x：configuration 协商 + 进游
-- Paper 1.21.11（协议 774）：最新版进游 + 30 bot 规模在线
-- 字节级：12 版本 schema 往返一致性回归 + 覆盖审计零盲区
-
-当前稳定版本是 [v0.13.0](https://github.com/wcpe/mcproto/releases/tag/v0.13.0)。协议支持范围和新增版本接入方式以 [变更记录](CHANGELOG.md) 与[版本接入文档](docs/new-version-onboarding.md)为准。
-
-## License
-
-[MIT](LICENSE)
+- [公开 API](API.md) · [会话与加载器](docs/session.md) · [接入新版本](docs/new-version-onboarding.md) · [文档索引](docs/README.md)
+- [变更记录](CHANGELOG.md) · [手动发布与回退](docs/release.md) · [使用支持](SUPPORT.md)
+- [贡献指南](CONTRIBUTING.md) · [行为准则](CODE_OF_CONDUCT.md) · [私密安全报告](SECURITY.md) · [MIT 许可证](LICENSE)

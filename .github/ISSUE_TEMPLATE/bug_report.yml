@@ -3,11 +3,23 @@ description: 协议编解码错误、连接异常、兼容性问题
 title: "fix: "
 labels: ["bug"]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        此表单内容公开。请用示例数据替换账号、UUID、地址和本机路径，移除凭据与完整日志。
+        涉及安全问题请改用[私密报告](https://github.com/wcpe/mcproto/security/advisories/new)。
+  - type: input
+    id: build
+    attributes:
+      label: mcproto 版本与运行环境
+      description: 提供模块版本或提交、Go 版本、操作系统和架构。请注明本地替换或工作区依赖。
+    validations:
+      required: true
   - type: input
     id: version
     attributes:
       label: 协议版本
-      description: 出问题的协议号与游戏版本（如 763 / 1.20.1）
+      description: 例如 767 / 1.21.1。仅工具问题可填不适用。
     validations:
       required: true
   - type: textarea
@@ -27,4 +39,4 @@ body:
     id: evidence
     attributes:
       label: 证据
-      description: 日志/抓包/字节序列十六进制；禁止粘贴密钥、内网地址、真实机器路径
+      description: 请注明状态、方向、包名，附脱敏的预期与实际字节或错误摘要。

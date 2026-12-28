@@ -1,25 +1,23 @@
 # 安全政策
 
-## 报告安全问题
+## 私下报告
 
-请通过 GitHub 的[私密安全报告入口](https://github.com/wcpe/mcproto/security/advisories/new)提交安全问题。不要在公开 issue、PR、日志或聊天中粘贴凭据、会话令牌、真实服务器地址或完整抓包。
+登录 GitHub 后使用 [私密漏洞报告](https://github.com/wcpe/mcproto/security/advisories/new)。请勿在公开 issue、PR、提交或 CI 日志中披露未修复问题。若表单无法访问，请先在[仓库安全页](https://github.com/wcpe/mcproto/security)查找 **Report a vulnerability**。仍无法使用时，可在公开讨论中只请求私下联系方式，不要附问题细节。参见 [GitHub 私密报告说明](https://docs.github.com/en/code-security/how-tos/report-and-fix-vulnerabilities/report-privately)。
 
-报告中请包含受影响的版本或提交、受影响的功能、最小复现步骤、影响范围和建议的修复方向。可以提供脱敏后的错误信息和协议片段。若安全报告入口不可用，请先在 [GitHub Security 页面](https://github.com/wcpe/mcproto/security)确认仓库状态，再通过维护者可见的渠道联系项目所有者。
+请提供以下信息，便于维护者判断影响范围。
 
-## 支持范围
+- mcproto 的版本或提交、Go 版本、游戏版本和协议号。
+- 受影响的包、登录模式、协议阶段和数据方向。涉及加载器时注明类型与版本。
+- 在隔离环境中观察到的现象、最小复现条件、预期结果和影响。使用合成数据，仅提供必要的脱敏片段。
 
-- 当前最新稳定 tag
-- `main` 上尚未发布的代码
+即使私下报告，也不要上传令牌、密钥、真实账号或 UUID、服务器地址、完整抓包或本机路径。若凭据已经公开，先撤销并轮换，再通知维护者处理残留内容。
 
-旧版本是否修复取决于影响范围和维护成本。协议兼容问题需要同时给出游戏版本、协议号、服务器类型和登录模式。
+## 版本与披露
 
-## 处理原则
+优先在[最新稳定版](https://github.com/wcpe/mcproto/releases/latest)和 `main` 上确认问题。旧版本请注明最后一个已知正常版本，是否回移修复按影响评估。请与维护者协调披露时间。发布后可查阅[安全公告](https://github.com/wcpe/mcproto/security/advisories)和[变更记录](CHANGELOG.md)。
 
-维护者会先确认报告是否可复现，再评估影响等级和受影响版本。修复完成后会在变更记录中说明影响和升级建议。公开披露时间应留出使用者升级的窗口。
+## 安全使用
 
-## 开发者安全要求
-
-- 凭据只能从环境变量或受控的 GitHub Actions 身份读取。
-- 测试使用假令牌和本地 mock，不使用真实账号或真实服务器凭据。
-- 发行物使用 GitHub Release 和校验摘要核对来源。
-- 发现误提交的凭据时，应立即撤销并轮换凭据，再单独处理 Git 历史清理。
+- 使用固定的 Go 模块版本，保留 `go.sum`，按[发布说明](docs/release.md)核对实际模块版本及替换。
+- 在调用方管理在线认证材料。用本地测试替身验证登录，不将会话内容、认证回调参数或原始网络帧写入公共日志。
+- 使用 `testkit` 时优先绑定回环地址，避免向外部网络开放测试服务。

@@ -1,39 +1,35 @@
-# 参与贡献
+# 参与 mcproto
 
-感谢参与 mcproto。项目是一个面向 Minecraft Java 协议的 Go 库，提交应保持协议数据、编解码、会话状态和测试证据之间的一致性。
+## 从哪里开始
 
-## 开始之前
-
-- 先阅读 [AGENTS.md](AGENTS.md) 和 [.claude/rules/](.claude/rules/)。
-- 需要新增能力时先搜索现有公开包和 `docs/`，再决定是否需要新包。
-- 涉及协议版本时先阅读[新版本接入流程](docs/new-version-onboarding.md)。
-- 安全问题请按照 [SECURITY.md](SECURITY.md) 私下报告，不要公开创建 issue。
+1. 阅读[行为准则](CODE_OF_CONDUCT.md)，在 [Issues](https://github.com/wcpe/mcproto/issues) 中查找相同问题。需要协商兼容范围时，可先用[问题模板](https://github.com/wcpe/mcproto/issues/new/choose)描述场景和验收方式。安全问题请[私密报告](SECURITY.md)。
+2. 从最新 `main` 创建主题分支。外部贡献者可先 fork，在自己的仓库中推送分支。准备 [go.mod](go.mod) 指定的 Go 版本（1.22.12 或更高）和 Git。
+3. 阅读[编码规范](docs/CONVENTIONS.md)及[文档索引](docs/README.md)。一个 PR 聚焦一个问题，同时更新受影响的测试和文档。使用自动化助手时请遵循 [AGENTS.md](AGENTS.md)。
 
 ## 本地检查
 
-在仓库根目录执行
+在仓库根目录执行。为避免工作区依赖掩盖模块问题，使用独立终端，Bash 先运行 `export GOWORK=off`，PowerShell 先运行 `$env:GOWORK = 'off'`。`gofmt -l` 只列出需要格式化的文件，请仅整理本次修改的 Go 文件。
 
-```bash
+```sh
 gofmt -l .
-go test -count=1 ./...
 go vet ./...
+go test -count=1 ./...
+git diff --check
 ```
 
-协议数据或编解码改动还需要执行相关的字节级回归和覆盖审计。需要真实连接时使用受控的离线服务器或 `testkit`，日志、抓包和临时结果放在 `.tmp/`，不要提交到仓库。
+| 改动范围 | 补充验证 |
+| --- | --- |
+| 文档和模板 | 检查相对链接、锚点、代码块、YAML 和模板标签。运行受影响的示例并说明平台 |
+| 版本或 schema | 按[接入流程](docs/new-version-onboarding.md)运行差分、原生类型审计、静态生成和字节对照 |
+| 登录、配置或加载器 | 覆盖相邻版本分界，用[本地测试对端](docs/session.md)观察独立消息。涉及真实兼容性时说明实际服务器及加载器版本 |
+| 公开 API 或依赖 | 说明调用方如何迁移和回退，检查 [API.md](API.md)，在独立模块使用固定版本验证 |
+| 热路径 | 保留同一平台、相同输入下的改动前后 `go test -bench . -benchmem` 对比 |
 
-## 代码与文档边界
+## 提交和评审
 
-- schema 是协议定义的真源，避免在业务代码中硬编码包 ID。
-- 热路径使用静态 codec 和已建立的索引，避免每包反射和线性查找。
-- `internal/` 的实现不属于公开 API。新增导出符号时同步更新 [API.md](API.md)。
-- 文档应描述当前已实现行为。未完成的计划登记在 issue 中。
+- 注释和提交说明用中文，标题采用 `<type>(<scope>): <中文描述>`，例如 `fix(session): 修正配置阶段确认边界`。正文说明原因和影响，不附工具署名。
+- 公开行为变更写入 [CHANGELOG 的 Unreleased 段](CHANGELOG.md)。请勿预定下一版本或移动已有标签。
+- 提交前用 `git diff --cached --check` 和 `git diff --cached` 核对范围。日志、截图、抓包和原始测试结果保存在 `.tmp/` 或仓库外，禁止提交凭据、真实环境和个人信息。
+- 按 [PR 模板](.github/PULL_REQUEST_TEMPLATE.md)填写关联问题、影响范围、实际验证和未覆盖项。本仓库的 release 工作流不执行 PR 检查，请在 PR 中附本地验证摘要。维护者评审后采用 squash 合并。
 
-## 提交和 PR
-
-提交信息使用 `<type>(<scope>): <中文描述>`，例如 `fix(session): 修正配置阶段确认边界`。一个 PR 只处理一个主题，PR 需要说明协议版本影响、验收命令和真实行为证据。
-
-请使用 PR 模板完成自查。合并采用 squash，合并前需要通过 CI、隐私扫描和适用的真实服务端验证。纯文档改动也要检查链接、代码块和敏感信息。
-
-## 依赖和发布
-
-Go 依赖升级需要说明兼容范围、回退方式和测试结果。版本号由维护者在 main 上手动运行 release 工作流确定，普通 PR 不打 tag，也不直接发布。
+版本由维护者[手动发布](docs/release.md)。合并 PR 不会触发发版。

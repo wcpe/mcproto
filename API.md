@@ -1,24 +1,32 @@
-# mcproto 公开 API 面
+# mcproto 公开 API
 
-## 公开包（消费方可依赖）
+模块路径为 `github.com/wcpe/mcproto`。本页按用途选择入口。完整导出符号、函数签名和版本历史见 [Go Reference](https://pkg.go.dev/github.com/wcpe/mcproto)。使用固定标签时，可在应用模块中运行 `go doc github.com/wcpe/mcproto/session.LoginRequest` 查看实际依赖对应的声明。
 
-- `session` — 连接生命周期、登录流程、版本无关会话与原版 serverbound 操作面（bot/工具的主要入口）
-- `schema` — 类型系统与注册表（解码值形态、LookupDir 查询）
-- `version` — 协议版本注册表与协商
-- `data` — 内嵌版本数据与版本清单（只读资产）
+## 常用包
 
-## 内部包（internal/，不对外承诺）
+| 包 | 职责 | 入口 |
+| --- | --- | --- |
+| [version](version/) | 把协议号或游戏版本转换为协议数据 | `Resolve`、`NewRegistry`、`Registry.Load` |
+| [data](data/) | 读取内嵌协议定义和实体信息 | `Versions`、`GameVersion`、`Protos`。请将共享数据视为只读 |
+| [schema](schema/) | 查询状态与方向对应的包表，解释类型 | `LoadFile`、`Registry.PacketID`、`Registry.PacketName`、`Registry.LookupDir` |
+| [session](session/) | 建立传输、登录、配置、处理 play 帧和发送操作 | `Dial`、`PerformHandshakeAndLogin`、`TraverseConfiguration`、`NewVersionedConn` |
+| [modproto](modproto/) | 维护 Forge、Fabric 和 NeoForge 画像与协商状态 | `SimProfile.Validate`、`LoginHandler`、`PlayAnnounce` |
+| [testkit](testkit/) | 在本机测试握手和服务器收到的消息 | `MockServer.Listen`、`BoundAddr`、`OnConfigurationFrame`、`OnServerboundFrame`、`Close` |
 
-- `internal/wire` — varint/framing/压缩编解码实现细节
-- `internal/nbt` — NBT 网络形编解码实现细节
+### 从包名到会话
 
-## 生成代码归属
+- [离线查包](README.md#五分钟上手)使用 `version.Resolve` 和 `Registry.Load`。查表时同时指定状态、方向和名称。`toServer` 是上行，`toClient` 是下行。
+- [本机会话示例](docs/session.md)演示登录、配置、play 发送和资源释放。长期连接需要调用方驱动读取与分派。入站自定义消息可通过 `VersionedConn.OnCustomPayload` 处理，出站使用 `SendCustomPayload`。
+- [原版操作](session/vanilla.go)和[常用动作](session/actions.go)提供协议封装。业务状态、动作调度与重试由调用方负责。
 
-protogen 生成的静态 codec 必须落在本模块内（packet/ 包），
-因为静态编码器引用 internal/wire——这是 internal 边界的设计推论：
-高性能路径作为库的一部分发布，消费方引用 mcproto/packet 而非自行生成。
+## 静态编解码和内部边界
 
-## 演进纪律
+[genproto](genproto/) 提供注册表与跨版本接口。每个协议对应一个生成包，如 [genproto/p767](genproto/p767/)。需要该版本的静态表时，在应用中导入对应生成包，包的 `init` 会调用 `genproto.Register`。可用 `genproto.Lookup` 检查指定方向和包名是否存在静态实现。仅导入 `version` 不会注册所有生成包。
 
-公开包新增导出符号即 API 承诺；内部包随时可重构。
-发 v1 tag 前公开面只允许收窄不允许放宽。
+部分消息仅生成结构体。生成器的底层读写依赖 `internal/wire`，外部应用宜通过 `session` 或 `schema` 操作。`internal/wire` 和 `internal/nbt` 属于模块内部实现。请勿复制生成文件到其他模块或依赖内部路径。
+
+[protodiff](cmd/protodiff/)、[protogen](cmd/protogen/) 和 [mockserver](cmd/mockserver/) 是维护和调试命令。要定制测试服务端的行为，请在 Go 测试中使用 `testkit.MockServer`。
+
+## 兼容性
+
+当前使用 v0 系列标签。升级前检查[变更记录](CHANGELOG.md)，固定模块版本并验证目标协议、包方向和加载器组合。新增或调整导出符号时同步更新文档、回归测试和迁移说明。公开 Go 接口、Minecraft 协议号和加载器版本各有独立的生命周期。

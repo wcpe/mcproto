@@ -1,26 +1,62 @@
-# 新版本协议接入流程
+# 接入新的 Minecraft Java 协议版本
 
-mcproto 的协议定义即数据：接入新版本的主工序是录制数据文件，库代码原则上不动。本文是标准作业流程。
+## 版本对照
 
-## 工序
+[内嵌数据](../data/data.go)给出每个协议的代表版本。[版本解析](../version/resolve.go)另收录共享协议号的别名，也接受表中十进制协议号的字符串。`version.Resolve` 不会连接服务器猜测版本。
 
-1. 取数据：从 minecraft-data（PrismarineJS，MIT）取目标版本 protocol.json，放入 data/protos/<协议号>.json
-2. 注册版本：data/data.go 的 GameVersion 表加协议号到游戏版本名映射
-3. 装载验证：go test ./data 全版本装载回归自动覆盖新文件；装载失败说明数据引入了新的类型构造，先进 schema/types.go 补解析
-4. 差分工作单：go run ./cmd/protodiff -from <邻近旧版> -to <新版> 出包表差异，重点看 added/removed——新增包是否要动作层 API，移除包是否打破现有假设
-5. 覆盖审计：go test ./schema -run TestAuditNativeCoverage——若出现新 native 盲区，评估实现或登记白名单
-6. 一致性回归：go test ./schema 字节级往返自动覆盖；破的真缺陷优先修数据解释层而非数据本身
-7. 真机验证：起对应版本离线服务器进游+移动+动作冒烟。版本跨度大时注意流程级差异（见下）
+| 协议号 | 代表版本 | 同协议别名 |
+| --- | --- | --- |
+| 763 | 1.20.1 | 1.20 |
+| 764 | 1.20.2 | — |
+| 765 | 1.20.4 | 1.20.3 |
+| 766 | 1.20.6 | 1.20.5 |
+| 767 | 1.21.1 | 1.21 |
+| 768 | 1.21.3 | 1.21.2 |
+| 769 | 1.21.4 | — |
+| 770 | 1.21.5 | — |
+| 771 | 1.21.6 | — |
+| 772 | 1.21.8 | 1.21.7 |
+| 773 | 1.21.10 | 1.21.9 |
+| 774 | 1.21.11 | — |
 
-## 流程级差异经验（血泪实录）
+763 在登录后直接进入 play。**764（1.20.2）开始有 configuration**，要分别处理登录确认与配置完成确认。766 起还要考虑已知数据包选择。版本表说明可装载的数据范围，真实服务端、代理及加载器组合需单独验收。
 
-- 764（1.20.2）：登录开始包 hello 布局变为 name+固定 16 字节 UUID；登录成功后必须回 login acknowledged（serverbound 0x03）否则双方互等死锁
-- 765（1.20.2）：login 与 play 之间插入 configuration 阶段，必须应答 finish_configuration 才能进 play
-- 766+（1.20.5）：configuration 阶段增加 select_known_packs 协商，客户端不应答服务器永远等待
-- 移动包族版本漂移：steer_vehicle（763 形态）在 1.21.x 被 player_input（bitflags 位掩码）替代
--  exotic 原生类型：版本数据可能引用 protodef 原生实现的打包类型（如 773/774 的 lpVec3），宽容解码可保感知层跨越，完整实现需对照 protodef 源码
+## 录入与差分
 
-## 禁忌
+1. 若新补丁版共享现有协议号，先核实包表和状态机是否一致。仅需别名时，补充 `version/resolve.go` 和对应测试即可。
+2. 对新协议号，从 [PrismarineJS/minecraft-data](https://github.com/PrismarineJS/minecraft-data) 的 Java 版数据选取对应定义，核实版本、来源、授权和仓库已有差异。将协议文件放入 `data/protos/<协议号>.json`。更新 `data.Versions`、`data.GameVersion`、别名和版本测试。
+3. 检查玩家实体 ID 与实体分类表。同步检查 [实体生成器](../data/generate-entities.cjs) 中的协议上下界、索引起点、[实体查询](../data/entity.go)及相关测试。当前实体表生成器标注的参考依赖是 `minecraft-data@3.117.0`。重建时使用已核对且覆盖目标协议的版本，执行 `node data/generate-entities.cjs minecraft-data`，随后用同一命令追加 `--check` 校验。
+4. 运行相邻协议差分，核查各状态和方向增删的包名、ID 及字段布局。包表差分不能取代字段和原生类型对照。发现新类型时先补 `schema` 解析、读写和独立字节样本。
 
-- 禁止在库代码里硬编码包 id——一切走 schema 包表查名
-- 禁止为迁就数据缺陷改测试预期——数据问题修数据，解释问题修解释器
+以下命令在仓库根目录执行，以已有的 763 与 764 为例。先按[贡献指南](../CONTRIBUTING.md)关闭本地工作区。
+
+```sh
+go test -count=1 ./data ./version
+go run ./cmd/protodiff -from 763 -to 764 -state all
+go test -count=1 ./schema -run '^TestAuditNativeCoverage$'
+```
+
+## 重新生成
+
+先在临时目录试生成目标协议，检查结构体和可静态编解码的字段。以下以 767 为例。
+
+```sh
+go run ./cmd/protogen -in data/protos/767.json -out .tmp/p767 -pkg p767 -state play
+```
+
+实际录入新协议时还需更新 [regen.sh](../genproto/regen.sh) 中的协议清单，并检查 [genproto 字节对照测试](../genproto/byteexact_test.go)导入列表与版本表。以下命令需要 POSIX shell，会重写受版本控制的生成文件。请在干净的工作树中执行。
+
+```sh
+mkdir -p .tmp
+sh genproto/regen.sh
+git status --short -- genproto data
+git diff --stat -- genproto data
+go test -count=1 ./genproto -run '^TestByteExactGeneratedVsInterp$'
+```
+
+## 验收清单
+
+- 对照独立的包 ID、样本字节和消息语义，核查上行、下行和登录状态迁移。静态与解释器结果一致后，仍需外部样本确认数据本身正确。
+- 按[本机会话示例](session.md)检查目标版本及相邻版本。按需扩展 `testkit` 的配置、确认和加载器请求序列。不要只用被测库生成预期值。
+- 对受影响的部署使用相应游戏版本的受控服务器，检查握手、进服、心跳、传送确认及相关动作。普通服画像和真实加载器协商分别报告。
+- 运行完整测试与静态检查。若涉及热路径，比较性能基准。同步版本表、[API](../API.md) 和 [CHANGELOG](../CHANGELOG.md)。日志、抓包和过程材料只保存在 `.tmp/` 或库外。
