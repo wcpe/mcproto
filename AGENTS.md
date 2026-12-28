@@ -1,14 +1,29 @@
-# mcproto — AI 代理入口
+# mcproto 代理协作指南
 
-## 项目定位
-Minecraft 多版本协议库（Go，763-774 全协议号），数据驱动 schema + 静态 codec 生成，性能优先。消费者：mcbot 压测机器人、JianManager、mc-testkit。
+mcproto 为 Minecraft Java 版提供 Go 协议库。它负责版本数据、schema、静态编解码、登录与会话、加载器画像和可编程测试对端。机器人调度由 [mcbot](https://github.com/wcpe/mcbot) 等应用负责。
 
-## 必读
-- `.claude/rules/` 全部规则（提交/注释/测试/范围/隐私/格式/禁绕路/文档演进）
-- `docs/CONVENTIONS.md` 分包规则与依赖方向
+## 开始工作
 
-## 最高频硬约束
-- 热路径零反射零线性查找，编译期直连
-- 离线模式为主，在线模式留接口 + TODO
-- 测试真实断言：字节级对照/真机连接
-- 提交中文、PR squash、规则见 .claude/rules/git-commit.md
+1. 执行 `git status --short --branch` 和 `go env GOWORK`，确认分支、已有改动和本地工作区依赖。保留他人的工作，限定本次修改范围。
+2. 阅读 [.claude/rules/](.claude/rules/) 下的全部规则、[包边界](docs/CONVENTIONS.md)、[贡献指南](CONTRIBUTING.md)和[安全政策](SECURITY.md)。
+3. 改导出符号先核对 [API.md](API.md)。改协议版本按[接入流程](docs/new-version-onboarding.md)同时检查数据、别名、生成代码和会话分支。
+
+## 实现与测试
+
+- 从 schema 查询包表，保留热路径的静态调用和索引。生成文件从源数据重建，避免手改。
+- 用独立字节、参考实现或对端观察验证状态、方向和版本边界。单一实现的编码再解码不足以证明兼容。
+- 登录支持离线和在线模式。用本地 mock 与合成数据测试在线认证。协议 mock 仅能验证约定的消息和状态，插件业务结果由真实服务端判断。
+
+## 交付前
+
+在仓库根目录使用独立终端，Bash 执行 `export GOWORK=off`，PowerShell 执行 `$env:GOWORK = 'off'`。按改动范围执行[贡献指南](CONTRIBUTING.md)中的专项检查。Go 代码的基础检查如下。
+
+```sh
+gofmt -l .
+go vet ./...
+go test -count=1 ./...
+```
+
+- 同步[使用文档](docs/README.md)和[变更记录](CHANGELOG.md)。只在正式标签确定后填写版本号。
+- 过程日志、抓包、截图和报告放在 `.tmp/` 或仓库外。检查暂存差异、链接和隐私，列明运行过的命令、结果和未覆盖范围。
+- 注释和提交说明使用中文。提交、推送、PR、合并及发布按当前授权范围执行。[发布工作流](docs/release.md)手动触发且没有预演模式。

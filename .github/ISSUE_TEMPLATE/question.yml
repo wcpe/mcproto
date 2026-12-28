@@ -1,0 +1,36 @@
+name: 使用问题
+description: 询问 API、协议版本、安装或测试方式
+title: "question: "
+labels: ["question"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        此表单内容公开。请用示例数据替换账号、UUID、地址和本机路径，移除凭据与完整日志。
+        涉及安全问题请改用[私密报告](https://github.com/wcpe/mcproto/security/advisories/new)。
+  - type: dropdown
+    id: area
+    attributes:
+      label: 问题范围
+      options:
+        - session 登录与配置阶段
+        - schema 与 codec
+        - modproto 加载器画像
+        - testkit 与真实服务器测试
+        - 版本、安装与发布
+        - 其他
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: 背景和已尝试内容
+      description: 请给出版本、协议号、最小代码和测试结果。不要粘贴凭据、内网地址或本机绝对路径。
+    validations:
+      required: true
+  - type: textarea
+    id: question
+    attributes:
+      label: 具体问题
+    validations:
+      required: true
