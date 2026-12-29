@@ -12,10 +12,12 @@
 
 ```sh
 gofmt -l .
-go vet ./...
-go test -count=1 ./...
+go vet -p=2 ./...
+go run -p=2 ./internal/testrun
 git diff --check
 ```
+
+本地入口默认执行 `go test -count=1 ./...`，结束后回收本轮工作目录并轮换报告。专项测试可使用 `go run ./internal/testrun -- go test -count=1 ./...`。保留策略和清理预览见[测试产物管理](docs/development/test-artifacts.md)。
 
 | 改动范围 | 补充验证 |
 | --- | --- |

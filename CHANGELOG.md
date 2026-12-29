@@ -4,6 +4,7 @@
 
 ## Unreleased
 
+- 增加[本地测试入口](docs/development/test-artifacts.md)，隔离临时文件，限制默认构建并行度，轮换历史报告。协议再生成脚本结束时回收本次构建的生成器。
 - [文档站](https://mcproto.wcpe.top/) 迁移到 Docusaurus，按功能目录自动生成侧边栏，保留原有页面地址和标题锚点，支持中英文搜索和直达 [mcbot 文档](https://mcbot.wcpe.top/)。
 
 ## [v0.13.0](https://github.com/wcpe/mcproto/releases/tag/v0.13.0)（2026-12-25）
