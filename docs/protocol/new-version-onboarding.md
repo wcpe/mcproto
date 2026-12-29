@@ -47,14 +47,13 @@ go test -count=1 ./schema -run '^TestAuditNativeCoverage$'
 先在临时目录试生成目标协议，检查结构体和可静态编解码的字段。以下以 767 为例。
 
 ```sh
-go run ./cmd/protogen -in data/protos/767.json -out .tmp/p767 -pkg p767 -state play
+go run -p=2 ./internal/testrun -- sh -c 'go run ./cmd/protogen -in data/protos/767.json -out "$MC_TEST_WORK/p767" -pkg p767 -state play && ls "$MC_TEST_WORK/p767"'
 ```
 
 实际录入新协议时还需更新 [regen.sh](../../genproto/regen.sh) 中的协议清单，并检查 [genproto 字节对照测试](../../genproto/byteexact_test.go)导入列表与版本表。以下命令需要 POSIX shell，会重写受版本控制的生成文件。请在干净的工作树中执行。
 
 ```sh
-mkdir -p .tmp
-sh genproto/regen.sh
+go run -p=2 ./internal/testrun -- sh genproto/regen.sh
 git status --short -- genproto data
 git diff --stat -- genproto data
 go test -count=1 ./genproto -run '^TestByteExactGeneratedVsInterp$'

@@ -1,0 +1,2 @@
+# POSIX shell 直接读取脚本，Windows 检出也要保留 LF。
+genproto/regen.sh text eol=lf

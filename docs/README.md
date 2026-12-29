@@ -17,5 +17,6 @@ sidebar_position: 2
 | 接入协议、生成静态代码 | [新版本接入流程](protocol/new-version-onboarding.md) · [包边界与性能要求](development/CONVENTIONS.md) |
 | 了解版本变化或回退 | [变更记录](../CHANGELOG.md) · [发布说明](releases/release.md) |
 | 贡献代码、测试或文档 | [贡献指南](../CONTRIBUTING.md) · [行为准则](../CODE_OF_CONDUCT.md) · [代理协作](../AGENTS.md) |
+| 回收测试产物和限制构建并行度 | [测试产物管理](development/test-artifacts.md) |
 
 需要机器人行为、IPC 或压测调度时，请看 [mcbot](https://github.com/wcpe/mcbot)。本库的 `testkit` 用于协议测试。服务器插件的业务断言由真实服务器或外部测试框架负责。
