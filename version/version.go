@@ -58,7 +58,7 @@ func (r *Registry) Load(protocol int32) (*schema.Registry, error) {
 	if err != nil {
 		return nil, fmt.Errorf("协议号 %d 数据缺失: %w", protocol, err)
 	}
-	reg, err := schema.LoadFile(raw)
+	reg, err := schema.LoadProtocol(protocol, raw)
 	if err != nil {
 		return nil, fmt.Errorf("协议号 %d schema 装载失败: %w", protocol, err)
 	}

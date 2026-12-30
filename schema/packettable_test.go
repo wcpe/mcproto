@@ -57,6 +57,15 @@ func TestPacketTableAllVersions(t *testing.T) {
 		if len(sb) < 20 {
 			t.Errorf("%d serverbound 包仅 %d 个", proto, len(sb))
 		}
+		for _, stage := range []string{"login", "configuration", "play"} {
+			for _, dir := range []string{"toClient", "toServer"} {
+				for id, name := range reg.PacketIDs(stage, dir) {
+					if reverse, ok := reg.PacketID(stage, dir, name); !ok || reverse != id {
+						t.Errorf("%d %s %s 包 %s 正反索引不一致", proto, stage, dir, name)
+					}
+				}
+			}
+		}
 		t.Logf("%d(%s) play cb=%d sb=%d", proto, data.GameVersion[proto], len(cb), len(sb))
 	}
 }

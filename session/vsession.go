@@ -25,7 +25,7 @@ type VersionedConn struct {
 	// 校验结果为 schema 静态属性，生命周期内不变——每包重校验曾使
 	// fast path 比解释器还慢（基准实证 212ns vs 148ns），缓存后即返真。
 	moveLayout sync.Map
-	// OnCustomPayload 自定义负载回调（mod 通道流量）。
+	// OnCustomPayload 接收游戏插件消息。标准注册和注销只派发本轮实际变化的名称。
 	// 返回 true 表示已消费（不再视为未处理包）。
 	OnCustomPayload func(channel string, data []byte) bool
 }
@@ -37,6 +37,17 @@ func NewVersionedConn(c *Conn, reg *schema.Registry, protocol int32) *VersionedC
 
 // SendPlay 按语义名发 play 包：查包表取 id，解释器编码包体。
 func (v *VersionedConn) SendPlay(name string, values map[string]any) error {
+	switch name {
+	case "custom_payload":
+		channel, ok := values["channel"].(string)
+		data, bytesOK := values["data"].([]byte)
+		if !ok || !bytesOK && values["data"] != nil {
+			return &PayloadError{v.Protocol, StatePlay, ErrPayloadMalformed}
+		}
+		return v.SendCustomPayload(channel, data)
+	case "configuration_acknowledged":
+		return v.acknowledgeConfiguration(nil)
+	}
 	id, ok := v.Reg.PacketID("play", "toServer", name)
 	if !ok {
 		return fmt.Errorf("play.toServer 包 %s 在协议 %d 不存在", name, v.Protocol)
@@ -294,6 +305,15 @@ func (v *VersionedConn) sendByID(state, dir string, id int32, name string, value
 // HandleFrame 版本无关包分派：keepalive 应答与传送确认按语义名识别。
 // 返回 (包名, 是否已消费, error)。
 func (v *VersionedConn) HandleFrame(payload []byte) (string, bool, error) {
+	// 同一编号在不同版本可能分别表示业务包和断开通知。必须在查表及副作用之前核对。
+	if !payloadRegistry(v.Reg, v.Protocol) {
+		return "", false, &PayloadError{v.Protocol, StatePlay, ErrPayloadProtocol}
+	}
+	if v.Conn != nil {
+		if bound := v.phase.protocol.Load(); bound != 0 && bound != v.Protocol {
+			return "", false, &PayloadError{v.Protocol, StatePlay, ErrPayloadProtocol}
+		}
+	}
 	r := wire.NewReader(payload)
 	id := int32(r.VarInt())
 	if r.Err() != nil {
@@ -305,16 +325,21 @@ func (v *VersionedConn) HandleFrame(payload []byte) (string, bool, error) {
 	}
 	switch name {
 	case "custom_payload":
-		if v.OnCustomPayload == nil {
-			return name, false, nil
+		consumed, err := v.receivePayload(r)
+		return name, consumed, err
+	case "start_configuration":
+		// 保持未消费语义，由调用方暂停游戏操作并发送 configuration_acknowledged。
+		if r.Remaining() != 0 {
+			return name, false, &PayloadError{v.Protocol, StatePlay, ErrPayloadMalformed}
 		}
-		channel := r.String(32767)
-		data := r.Rest()
-		if v.OnCustomPayload(channel, data) {
-			return name, true, nil
+		if v.Protocol < 764 {
+			return name, false, &PayloadError{v.Protocol, StatePlay, ErrPayloadProtocol}
 		}
-		return name, false, nil
+		return name, false, v.Conn.changePhase(v.Protocol, StatePlay, StateReconfiguring, nil)
 	case "kick_disconnect", "disconnect":
+		if v.Conn != nil {
+			v.shutdown()
+		}
 		return name, true, fmt.Errorf("服务端断开连接: %s", readReasonText(v.Protocol, r))
 	case "ping", "keep_alive":
 		reply, size := "pong", 4
@@ -451,5 +476,8 @@ func (v *VersionedConn) SendPlayTyped(name string, packet any) error {
 	w := wire.NewWriterCap(64)
 	w.VarInt(codec.ID)
 	codec.Encode(w, packet)
+	if name == "configuration_acknowledged" {
+		return v.acknowledgeConfiguration(w.Bytes())
+	}
 	return v.Send(w.Bytes())
 }

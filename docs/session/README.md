@@ -116,7 +116,7 @@ protocol=767 play=12 09 74 65 73 74 3a 73 79 6e 63 2a
 
 ## 加载器画像
 
-在建连前构造 `modproto.SimProfile` 并检查 `profile.Validate()` 返回的错误。协议号始终由游戏版本决定。各阶段只处理对应的消息。
+在建连前构造 `modproto.SimProfile` 并检查 `profile.Validate()` 返回的错误。协议号始终由游戏版本决定。各阶段只处理对应的消息。数据方向、应答义务、上限和重配置顺序见[插件消息与频道](plugin-messages.md)。
 
 | 阶段 | 入口和注意事项 |
 | --- | --- |

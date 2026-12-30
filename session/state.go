@@ -2,11 +2,7 @@ package session
 
 import "fmt"
 
-// 协议连接状态机：握手包决定后续状态走向。
-// handshake 之后只能二选一进入 status（服务器列表 ping）或 login（进服）；
-// login 成功后进入 play。状态不可逆、不可跳跃——非法迁移是编程错误或
-// 对端不合法行为，必须显式报错而非静默忽略。
-
+// State 标记连接的协议阶段。763 登录完成后直达 play，764 起须经过配置。
 type State int
 
 const (
@@ -14,6 +10,12 @@ const (
 	StateStatus
 	StateLogin
 	StatePlay
+	// StateConfiguration 表示已确认进入配置阶段，尚未确认配置结束。
+	StateConfiguration
+	// StateReconfiguring 表示已收到重配置请求，等待客户端发送确认。
+	StateReconfiguring
+	// StateClosed 表示连接已关闭，不再接受阶段切换或插件消息。
+	StateClosed
 )
 
 func (s State) String() string {
@@ -26,16 +28,24 @@ func (s State) String() string {
 		return "login"
 	case StatePlay:
 		return "play"
+	case StateConfiguration:
+		return "configuration"
+	case StateReconfiguring:
+		return "start_configuration"
+	case StateClosed:
+		return "closed"
 	}
 	return fmt.Sprintf("unknown(%d)", int(s))
 }
 
 // 合法迁移表：key 为当前状态，value 为允许的下一状态集合。
 var transitions = map[State][]State{
-	StateHandshake: {StateStatus, StateLogin},
-	StateStatus:    {}, // status 完成后连接直接关闭
-	StateLogin:     {StatePlay},
-	StatePlay:      {},
+	StateHandshake:     {StateStatus, StateLogin, StateClosed},
+	StateStatus:        {StateClosed},
+	StateLogin:         {StatePlay, StateConfiguration, StateClosed},
+	StateConfiguration: {StatePlay, StateClosed},
+	StatePlay:          {StateReconfiguring, StateClosed},
+	StateReconfiguring: {StateConfiguration, StateClosed},
 }
 
 type IllegalTransitionError struct {

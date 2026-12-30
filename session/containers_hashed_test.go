@@ -38,6 +38,9 @@ func roundTripOutboundPlayReg(
 	defer server.Close()
 
 	vc := NewVersionedConn(client, reg, proto)
+	if name == "custom_payload" {
+		enterTestPhase(t, client, serverNet, proto, true)
+	}
 	if err := send(vc); err != nil {
 		t.Fatalf("协议 %d 发送 %s 失败: %v", proto, name, err)
 	}

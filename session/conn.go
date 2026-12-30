@@ -4,6 +4,7 @@ import (
 	"crypto/aes"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"sync"
 	"sync/atomic"
@@ -26,6 +27,7 @@ var (
 // 读路径由调用方驱动（ReadPayload），因为读通常只有一处消费者。
 type Conn struct {
 	nc        net.Conn
+	phase     connectionPhase
 	encMu     sync.Mutex // 压缩协商切换与编码器替换互斥
 	enc       *wire.FrameEncoder
 	encCipher *cfb8 // 出站 AES/CFB8；writeLoop 独占，encMu 保护
@@ -206,7 +208,7 @@ func (c *Conn) writeLoop() {
 		c.encMu.Unlock()
 		if _, err := c.nc.Write(scratch); err != nil {
 			c.writeErr.Store(err)
-			_ = c.nc.Close() // 解除读阻塞，由连接所有者完成回收。
+			c.shutdown()
 			return
 		}
 		if item.enableEncryption != nil {
@@ -270,6 +272,14 @@ func (c *Conn) readFrames(buf []byte, one bool) ([][]byte, error) {
 	c.decMu.Unlock()
 	n, err := c.nc.Read(buf)
 	if err != nil {
+		// TCP 重置在不同系统上由不同的底层错误表示。保留读超时后的重试，
+		// 对端正常关闭或连接中断时则立即撤销旧阶段发送权限。
+		var op *net.OpError
+		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
+			errors.Is(err, io.ErrClosedPipe) || errors.Is(err, net.ErrClosed) ||
+			errors.As(err, &op) && !op.Timeout() {
+			c.shutdown()
+		}
 		return nil, err
 	}
 	c.decMu.Lock()
@@ -295,17 +305,26 @@ func (c *Conn) WriteError() error {
 	return nil
 }
 
-// Close 关闭连接。幂等；关闭后 Send 返回 ErrConnClosed。
-// 等待写循环退出后关闭底层 socket，顺序保证写路径无复活窗口。
-func (c *Conn) Close() error {
+// 终止连接时先封住阶段发送，再唤醒读写双方。写循环本身也可能是发起者，
+// 不能在这段一次性清理里等自己的 writeDone。
+func (c *Conn) shutdown() {
 	c.closeOnce.Do(func() {
+		c.phase.mu.Lock()
 		c.closed.Store(true)
+		_ = c.phase.state.Transition(StateClosed)
+		c.phase.clearChannels()
+		c.phase.mu.Unlock()
 		close(c.done)
 		// 先关底层 socket：写循环若阻塞在 Write（对端不消费）
 		// 会立即以错误返回，否则 Close 会永远等不到写循环退出。
 		_ = c.nc.Close()
-		<-c.writeDone
 	})
+}
+
+// Close 关闭连接并等待写循环退出。重复调用安全，关闭后 Send 返回 ErrConnClosed。
+func (c *Conn) Close() error {
+	c.shutdown()
+	<-c.writeDone
 	return nil
 }
 

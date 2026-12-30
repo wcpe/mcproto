@@ -34,6 +34,8 @@ func TestConfigurationEngagesAt764(t *testing.T) {
 		}
 		server, client := net.Pipe()
 		c := NewConn(client, 16)
+		t.Cleanup(func() { c.Close() })
+		enterTestPhase(t, c, server, proto, false)
 		finishID, ok := reg.PacketID("configuration", "toClient", "finish_configuration")
 		if !ok {
 			t.Fatalf("协议 %d 无 configuration finish_configuration 包映射", proto)

@@ -46,6 +46,8 @@ func TestConfigurationTraversal765(t *testing.T) {
 	server, client := net.Pipe()
 	defer server.Close()
 	c := NewConn(client, 16)
+	defer c.Close()
+	enterTestPhase(t, c, server, 765, false)
 
 	finishID, _ := reg.PacketID("configuration", "toClient", "finish_configuration")
 	keepID, _ := reg.PacketID("configuration", "toClient", "keep_alive")
@@ -141,6 +143,7 @@ func TestConfigurationStartHookSendsBeforeReadLoop(t *testing.T) {
 	client := NewConn(clientRaw, 16)
 	defer server.Close()
 	defer client.Close()
+	enterTestPhase(t, client, serverRaw, 765, false)
 	_ = serverRaw.SetDeadline(time.Now().Add(5 * time.Second))
 	_ = clientRaw.SetDeadline(time.Now().Add(5 * time.Second))
 
@@ -199,6 +202,7 @@ func TestConfigurationSkipPre765(t *testing.T) {
 	server, client := net.Pipe()
 	defer server.Close()
 	c := NewConn(client, 16)
+	defer c.Close()
 	if err := TraverseConfiguration(c, reg, 763, nil); err != nil {
 		t.Fatalf("765 以下应直接通过: %v", err)
 	}
@@ -213,6 +217,8 @@ func TestConfigurationDisconnect(t *testing.T) {
 	server, client := net.Pipe()
 	defer server.Close()
 	c := NewConn(client, 16)
+	defer c.Close()
+	enterTestPhase(t, c, server, 765, false)
 
 	disID, _ := reg.PacketID("configuration", "toClient", "disconnect")
 	go func() {
@@ -239,6 +245,7 @@ func TestConfigurationResourcePackAndCookie(t *testing.T) {
 			serverRaw, clientRaw := net.Pipe()
 			server := NewConn(serverRaw, 32)
 			client := NewConn(clientRaw, 32)
+			enterTestPhase(t, client, serverRaw, proto, false)
 			_ = serverRaw.SetDeadline(time.Now().Add(15 * time.Second))
 			_ = clientRaw.SetDeadline(time.Now().Add(15 * time.Second))
 			defer server.Close()
@@ -363,6 +370,7 @@ func TestConfigurationCodeOfConduct(t *testing.T) {
 			serverRaw, clientRaw := net.Pipe()
 			server := NewConn(serverRaw, 32)
 			client := NewConn(clientRaw, 32)
+			enterTestPhase(t, client, serverRaw, proto, false)
 			_ = serverRaw.SetDeadline(time.Now().Add(10 * time.Second))
 			_ = clientRaw.SetDeadline(time.Now().Add(10 * time.Second))
 			defer server.Close()

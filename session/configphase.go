@@ -20,9 +20,10 @@ func stderr() io.Writer { return os.Stderr }
 // ConfigHooks configuration 阶段行为挂点。
 type ConfigHooks struct {
 	// OnStart 在进入 configuration 读循环前调用，用于客户端主动发起的协商链
-	//（NeoForge 通道注册、Fabric 通道同步）。send 直发 serverbound custom_payload。
+	//（NeoForge 通道注册、Fabric 通道同步）。send 只在本轮配置有效。
 	OnStart func(send func(channel string, payload []byte) error) error
-	// OnPayload custom_payload 回调（mod 协商通道）。返回应答体与是否应答。
+	// OnPayload 接收配置插件消息。标准注册和注销只派发本轮实际变化的名称。
+	// 返回应答体与是否同名应答。主动调用 send 时由回调检查错误。
 	// NeoForge 网络协商与 Fabric 通道同步都走这里。
 	// send 为协商链主动连发注入（通道注册宣告/多包应答序列）——
 	// 单包应答模型装不下真实协商链（NeoForge 实证），回调内可直接多发。
@@ -36,35 +37,41 @@ func TraverseConfiguration(c *Conn, reg *schema.Registry, protocol int32, hooks 
 	if protocol < 764 {
 		return nil
 	}
+	if c == nil {
+		return &PayloadError{protocol, StateConfiguration, ErrConnClosed}
+	}
+	if !payloadRegistry(reg, protocol) {
+		return &PayloadError{protocol, StateConfiguration, ErrPayloadProtocol}
+	}
+	epoch, err := c.beginConfiguration(protocol)
+	if err != nil {
+		return err
+	}
+	defer c.endConfiguration(epoch)
 	if hooks == nil {
 		hooks = &ConfigHooks{}
 	}
 	// 协商链主动发包注入：serverbound custom_payload 直发。
 	sendPayload := func(ch string, data []byte) error {
-		outID, ok := reg.PacketID("configuration", "toServer", "custom_payload")
-		if !ok {
-			return fmt.Errorf("协议 %d 无 configuration serverbound custom_payload", protocol)
-		}
-		out := wire.NewWriterCap(len(data) + 32)
-		out.VarInt(outID)
-		out.String(ch)
-		out.Write(data)
-		return c.Send(out.Bytes())
+		return c.sendPayload(reg, protocol, StateConfiguration, epoch, ch, data)
 	}
 	if hooks.OnStart != nil {
 		if err := hooks.OnStart(sendPayload); err != nil {
-			return fmt.Errorf("configuration 阶段首发协商失败: %w", err)
+			return &PayloadError{protocol, StateConfiguration, err}
 		}
 	}
 	buf := make([]byte, 65536)
 	for {
 		frames, err := c.ReadPayload(buf)
 		if err != nil {
-			return fmt.Errorf("configuration 阶段读取失败: %w", err)
+			return fmt.Errorf("协议 %d configuration 阶段读取失败: %w", protocol, err)
 		}
 		for fi, frame := range frames {
 			r := wire.NewReader(frame)
 			id := r.VarInt()
+			if r.Err() != nil {
+				return &PayloadError{protocol, StateConfiguration, ErrPayloadMalformed}
+			}
 			name, ok := reg.PacketName("configuration", "toClient", id)
 			if debugConfig() {
 				fmt.Fprintf(stderr(), "[cfg-dbg] id=%d name=%s ok=%v len=%d\n", id, name, ok, len(frame))
@@ -74,13 +81,16 @@ func TraverseConfiguration(c *Conn, reg *schema.Registry, protocol int32, hooks 
 			}
 			switch name {
 			case "finish_configuration":
+				if r.Remaining() != 0 {
+					return &PayloadError{protocol, StateConfiguration, ErrPayloadMalformed}
+				}
 				ack := wire.NewWriterCap(8)
 				ackID, ok := reg.PacketID("configuration", "toServer", "finish_configuration")
 				if !ok {
 					return fmt.Errorf("协议 %d 缺 configuration finish_configuration serverbound 包", protocol)
 				}
 				ack.VarInt(ackID)
-				if err := c.Send(ack.Bytes()); err != nil {
+				if err := c.changePhase(protocol, StateConfiguration, StatePlay, ack.Bytes()); err != nil {
 					return err
 				}
 				// finish 后同批后续帧已是 play 态——回吐防吞。
@@ -103,22 +113,13 @@ func TraverseConfiguration(c *Conn, reg *schema.Registry, protocol int32, hooks 
 					}
 				}
 			case "custom_payload":
-				channel := r.String(32767)
-				data := r.Rest()
-				if debugConfig() {
-					fmt.Fprintf(stderr(), "[cfg-dbg] payload ch=%s len=%d hex=%x\n", channel, len(data), data)
+				channel, data, err := c.incomingPayload(protocol, StateConfiguration, r)
+				if err != nil {
+					return err
 				}
-				if hooks.OnPayload != nil {
+				if channel != "" && hooks.OnPayload != nil {
 					if resp, respond := hooks.OnPayload(channel, data, sendPayload); respond {
-						out := wire.NewWriterCap(len(resp) + 32)
-						outID, ok := reg.PacketID("configuration", "toServer", "custom_payload")
-						if !ok {
-							continue
-						}
-						out.VarInt(outID)
-						out.String(channel)
-						out.Write(resp)
-						if err := c.Send(out.Bytes()); err != nil {
+						if err := sendPayload(channel, resp); err != nil {
 							return err
 						}
 					}
@@ -186,9 +187,8 @@ func TraverseConfiguration(c *Conn, reg *schema.Registry, protocol int32, hooks 
 					return err
 				}
 			case "disconnect":
-				// configuration 阶段仅存在于 765+，reason 恒为 NBT 文本组件
-				reason := readReasonText(protocol, r)
-				return fmt.Errorf("configuration 阶段被断开: %s (rawhex=%x)", reason, frame)
+				c.shutdown()
+				return fmt.Errorf("协议 %d configuration 阶段被断开", protocol)
 			default:
 				// registry_data/feature_flags/tags/update_tags 等纯下发包：消费即可
 				continue

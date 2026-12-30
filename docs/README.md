@@ -13,6 +13,7 @@ sidebar_position: 2
 | 查询版本和包 ID | [最小示例](../README.md#五分钟上手) · [版本对照](protocol/new-version-onboarding.md#版本对照) |
 | 运行回环登录、配置和自定义消息 | [本机会话示例](session/README.md) · [加载器画像](session/README.md#加载器画像) |
 | 读取聊天、系统消息和动作栏 | [下行消息与文本组件](session/messages.md) |
+| 核对插件询问、配置协商、频道公告与重配置 | [插件消息与频道](session/plugin-messages.md) |
 | 找到合适的 Go 包 | [公开 API](../API.md) · [Go Reference](https://pkg.go.dev/github.com/wcpe/mcproto) |
 | 定位连接问题或反馈缺陷 | [使用支持](../SUPPORT.md) · [私密安全报告](../SECURITY.md) |
 | 接入协议、生成静态代码 | [新版本接入流程](protocol/new-version-onboarding.md) · [包边界与性能要求](development/CONVENTIONS.md) |
