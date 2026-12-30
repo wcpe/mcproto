@@ -393,13 +393,20 @@ func ParseType(raw json.RawMessage) (Type, error) {
 		return out, nil
 	case "registryEntryHolder":
 		var rh struct {
-			Coder  json.RawMessage `json:"coder"`
-			IdType json.RawMessage `json:"idType"`
+			Coder     json.RawMessage `json:"coder"`
+			IdType    json.RawMessage `json:"idType"`
+			Otherwise struct {
+				Type json.RawMessage `json:"type"`
+			} `json:"otherwise"`
 		}
 		if err := json.Unmarshal(args, &rh); err != nil {
 			return nil, err
 		}
 		out := &RegistryEntryHolder{}
+		// 例如 767 的 ChatTypesHolder 用 otherwise.type 指定内联类型。仍优先兼容显式 coder。
+		if len(rh.Coder) == 0 {
+			rh.Coder = rh.Otherwise.Type
+		}
 		if len(rh.Coder) > 0 {
 			c, err := ParseType(rh.Coder)
 			if err != nil {

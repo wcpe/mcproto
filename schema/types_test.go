@@ -90,6 +90,15 @@ func TestParseEntityMetadataLoopAndHolders(t *testing.T) {
 	if rh.Coder == nil {
 		t.Error("coder 缺失")
 	}
+	for _, tc := range []struct{ raw, want string }{
+		{`["registryEntryHolder",{"baseName":"chatType","otherwise":{"name":"data","type":"ChatTypes"}}]`, "ChatTypes"},
+		{`["registryEntryHolder",{"coder":"i8","otherwise":{"name":"data","type":"ChatTypes"}}]`, "i8"},
+	} {
+		got := mustParse(t, tc.raw).(*RegistryEntryHolder)
+		if got.Coder != Native(tc.want) {
+			t.Fatalf("内联类型 %v，期望 %s", got.Coder, tc.want)
+		}
+	}
 	if _, err := ParseType(json.RawMessage(`["topBitSetTerminatedArray",{"buffer":"buffer"}]`)); err != nil {
 		t.Errorf("topBitSetTerminatedArray 解析失败: %v", err)
 	}

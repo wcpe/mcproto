@@ -6,6 +6,9 @@ package nbt
 import (
 	"errors"
 	"sort"
+	"strings"
+	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/wcpe/mcproto/internal/wire"
 )
@@ -72,7 +75,32 @@ func writeString(w *wire.Writer, s string) {
 func readString(r *wire.Reader) string {
 	n := r.Uint16()
 	b := r.Bytes(int(n))
-	return string(b)
+	if utf8.Valid(b) {
+		return string(b)
+	}
+	// Java 的 DataOutput.writeUTF 使用修改版 UTF-8。保留标准 UTF-8 快路，
+	// 仅在必要时处理 NUL 和补充平面字符，避免组件文本在转成 JSON 时变成替换字符。
+	var text strings.Builder
+	text.Grow(len(b))
+	for len(b) > 0 {
+		c, size := utf8.DecodeRune(b)
+		switch {
+		case size > 1 || c != utf8.RuneError:
+		case len(b) >= 2 && b[0] == 0xc0 && b[1] == 0x80:
+			c, size = 0, 2
+		case len(b) >= 6 && b[0] == 0xed && b[1]&0xf0 == 0xa0 && b[2]&0xc0 == 0x80 &&
+			b[3] == 0xed && b[4]&0xf0 == 0xb0 && b[5]&0xc0 == 0x80:
+			hi := 0xd800 | rune(b[1]&15)<<6 | rune(b[2]&63)
+			lo := 0xdc00 | rune(b[4]&15)<<6 | rune(b[5]&63)
+			c, size = utf16.DecodeRune(hi, lo), 6
+		default:
+			r.Fail(ErrInvalidTag)
+			return ""
+		}
+		text.WriteRune(c)
+		b = b[size:]
+	}
+	return text.String()
 }
 
 func tagOf(v any) (byte, bool) {

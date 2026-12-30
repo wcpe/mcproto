@@ -4,6 +4,7 @@
 
 ## Unreleased
 
+- 增加 [play 下行消息解码](docs/session/messages.md)，区分聊天、系统消息和动作栏，支持按需读取正文组件。修复内联聊天类型、Java NBT 补充字符和混合翻译参数的读取。通用解释器拒绝负数组计数、负注册表引用和已声明存在却缺少内容的匿名 NBT，限制按声明数量预分配的空间。
 - 增加[本地测试入口](docs/development/test-artifacts.md)，隔离临时文件，限制默认构建并行度，轮换历史报告。协议再生成脚本结束时回收本次构建的生成器。
 - [文档站](https://mcproto.wcpe.top/) 迁移到 Docusaurus，按功能目录自动生成侧边栏，保留原有页面地址和标题锚点，支持中英文搜索和直达 [mcbot 文档](https://mcbot.wcpe.top/)。
 

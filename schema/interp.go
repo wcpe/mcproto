@@ -356,7 +356,13 @@ func Read(reg *Registry, ty Type, r *wire.Reader, sc *scope) (any, error) {
 		if !present {
 			return nil, nil
 		}
-		return Read(reg, t.Type, r, sc)
+		v, err := Read(reg, t.Type, r, sc)
+		// 外层已声明存在时，必需的匿名标签不能再是 TAG_End，否则显示组件
+		// 损坏会与未发送组件混淆，导致上层错误地显示原始聊天。
+		if err == nil && v == nil && t.Type == Native("anonymousNbt") {
+			return nil, nbt.ErrInvalidTag
+		}
+		return v, err
 	case *Buffer:
 		return readBuffer(reg, t, r, sc)
 	case *Bitfield:
@@ -545,7 +551,11 @@ func readArray(reg *Registry, a *Array, r *wire.Reader, sc *scope) (any, error) 
 			count = toInt64(v)
 		}
 	}
-	out := make([]any, 0, max(count, 0))
+	if count < 0 {
+		return nil, wire.ErrNegativeLength
+	}
+	// 聊天签名历史和过滤掩码等计数来自对端。截断的包不能仅凭计数预分配整张表。
+	out := make([]any, 0, min(count, 1024))
 	for i := int64(0); i < count; i++ {
 		v, err := Read(reg, a.Type, r, sc)
 		if err != nil {
@@ -705,6 +715,9 @@ func readEntryHolder(reg *Registry, rh *RegistryEntryHolder, r *wire.Reader, sc 
 	id := r.VarInt()
 	if r.Err() != nil {
 		return nil, r.Err()
+	}
+	if id < 0 {
+		return nil, fmt.Errorf("注册表引用编号无效")
 	}
 	if id != 0 {
 		return map[string]any{"id": id - 1}, nil // 协议语义：0=内联，否则 id-1
