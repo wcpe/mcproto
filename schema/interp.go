@@ -15,27 +15,22 @@ import (
 // 解释执行时按名字查表解析 Native 引用——查表在装载期一次性完成，
 // 热路径不重复解析字符串（禁绕路规则的落地）。
 type Registry struct {
-	types map[string]Type
+	protocol int32
+	types    map[string]Type
 	// dirTypes[state][dir][name] 方向作用域类型——同名包双向并存的关键
 	// （如 position 在 clientbound 是传送同步、serverbound 是移动上报，布局完全不同）。
 	dirTypes map[string]map[string]map[string]Type
 	// packets[state][direction] = 包 id → minecraft-data 语义包名。
 	// 装载期从各状态方向的 packet mapper 提取——版本无关会话层的地基。
 	packets map[string]map[string]map[int32]string
+	// 插件回复可能一帧触发多次发送，装载时同时构造反向索引。
+	packetIDs map[string]map[string]map[string]int32
 }
 
 // PacketID 按状态/方向/语义名反查包 id。
 func (r *Registry) PacketID(state, dir, name string) (int32, bool) {
-	ids, ok := r.packets[state][dir]
-	if !ok {
-		return 0, false
-	}
-	for id, n := range ids {
-		if n == name {
-			return id, true
-		}
-	}
-	return 0, false
+	id, ok := r.packetIDs[state][dir][name]
+	return id, ok
 }
 
 // PacketName 按状态/方向/id 查语义名。
@@ -55,11 +50,19 @@ func (r *Registry) PacketIDs(state, dir string) map[int32]string {
 
 // LoadFile 装载一份 protocol.json：types 顶层 + 各状态方向类型全部注册。
 func LoadFile(data []byte) (*Registry, error) {
+	return LoadProtocol(0, data)
+}
+
+// Protocol 返回注册表绑定的协议号。直接用 LoadFile 装载的自定义表返回 0。
+func (r *Registry) Protocol() int32 { return r.protocol }
+
+// LoadProtocol 在装载协议定义时保留版本，供会话核对阶段和双向包号。
+func LoadProtocol(protocol int32, data []byte) (*Registry, error) {
 	var f File
 	if err := json.Unmarshal(data, &f); err != nil {
 		return nil, fmt.Errorf("protocol.json 解析失败: %w", err)
 	}
-	reg := &Registry{types: map[string]Type{}, dirTypes: map[string]map[string]map[string]Type{}}
+	reg := &Registry{protocol: protocol, types: map[string]Type{}, dirTypes: map[string]map[string]map[string]Type{}}
 	register := func(name string, raw json.RawMessage) error {
 		if _, dup := reg.types[name]; dup {
 			return fmt.Errorf("类型重复注册: %s", name)
@@ -77,6 +80,7 @@ func LoadFile(data []byte) (*Registry, error) {
 		}
 	}
 	reg.packets = map[string]map[string]map[int32]string{}
+	reg.packetIDs = map[string]map[string]map[string]int32{}
 	states := []struct {
 		name string
 		st   *StateTypes
@@ -118,8 +122,16 @@ func LoadFile(data []byte) (*Registry, error) {
 					if ids := extractPacketIDs(t); ids != nil {
 						if reg.packets[se.name] == nil {
 							reg.packets[se.name] = map[string]map[int32]string{}
+							reg.packetIDs[se.name] = map[string]map[string]int32{}
 						}
 						reg.packets[se.name][de.name] = ids
+						names := make(map[string]int32, len(ids))
+						for id, name := range ids {
+							if prev, exists := names[name]; !exists || id < prev {
+								names[name] = id
+							}
+						}
+						reg.packetIDs[se.name][de.name] = names
 					}
 				}
 			}

@@ -19,6 +19,8 @@
 - [本机会话示例](docs/session/README.md)演示登录、配置、play 发送和资源释放。长期连接需要调用方驱动读取与分派。入站自定义消息可通过 `VersionedConn.OnCustomPayload` 处理，出站使用 `SendCustomPayload`。
 - [原版操作](session/vanilla.go)和[常用动作](session/actions.go)提供协议封装。业务状态、动作调度与重试由调用方负责。
 - [下行消息](docs/session/messages.md)使用 `VersionedConn.DecodeMessage(name, body, includeComponent)`。传入去掉包号的 play 包体，返回 `(session.Message, bool, error)`。普通聊天、系统消息和动作栏分别对应 `MessageChat`、`MessageSystem` 和 `MessageActionBar`。
+- [插件消息与频道](docs/session/plugin-messages.md)使用 `Conn.State()` 和 `Conn.PluginChannels()` 查询阶段及双向公告。`VersionedConn.PlayPayloadSender()` 返回本轮有效的游戏发送函数。用 `errors.As` 取得 `*session.PayloadError`，区分阶段、协议、格式、容量和连接错误。
+- `modproto.FabricNegotiationState.BeginConfiguration()` 开始新轮次，`LocalChannels()` 和 `RegisteredChannels()` 分别返回本地画像及本轮对端公告。`schema.LoadProtocol` 可为自定义表绑定协议号，`Registry.Protocol()` 查询该值。
 
 ## 静态编解码和内部边界
 

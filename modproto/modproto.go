@@ -2,7 +2,6 @@ package modproto
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/wcpe/mcproto/internal/wire"
 )
@@ -11,26 +10,20 @@ import (
 const ClientBrandChannel = "minecraft:brand"
 
 // RegisterChannel 通道注册公告（vanilla 惯例：\x00 分隔通道名列表）。
-const RegisterChannel = "minecraft:register"
+const RegisterChannel = wire.RegisterChannel
+
+// UnregisterChannel 撤销指定频道，其他登记保持不变。
+const UnregisterChannel = wire.UnregisterChannel
 
 // ChannelRegistration 一次 minecraft:register 宣告负载构造。
-// vanilla 惯例：多个通道名以 NUL 字节拼接。
+// 按首次出现顺序取有效名称，以 NUL 分隔并保留尾分隔。构造画像前用 Validate 检查输入。
 func ChannelRegistration(channels []string) []byte {
-	// 尾部 NUL 结束符：真机抓包实证服务器格式带尾部分隔——
-	// dinnerbone 通道表编码的终止形态，缺它严格解码器读出不完整
-	return []byte(strings.Join(channels, "\x00") + "\x00")
+	return wire.EncodeChannels(channels)
 }
 
-// ParseChannelRegistration 解析注册公告负载（容错：去尾部空段）。
+// ParseChannelRegistration 保留首次出现的有效名称，忽略空段和非法项，兼容无尾分隔的公告。
 func ParseChannelRegistration(data []byte) []string {
-	parts := strings.Split(string(data), "\x00")
-	out := parts[:0]
-	for _, p := range parts {
-		if p != "" {
-			out = append(out, p)
-		}
-	}
-	return out
+	return wire.ParseChannels(data)
 }
 
 // EncodeBrand 构造 brand 负载：pstring(varint 长度前缀 utf8)。
@@ -130,9 +123,9 @@ func (p SimProfile) Validate() error {
 	default:
 		return fmt.Errorf("不支持的 mod 加载器 %q（可选 forge/fabric/neoforge）", p.Loader)
 	}
-	for _, ch := range p.Channels {
-		if strings.ContainsRune(ch, '\x00') {
-			return fmt.Errorf("通道名不能包含注册列表分隔符")
+	for i, ch := range p.Channels {
+		if ch != "" && !wire.ValidChannel(ch) {
+			return fmt.Errorf("第 %d 个通道名不符合 namespace:path 格式", i+1)
 		}
 	}
 	for _, m := range p.Mods {

@@ -23,7 +23,7 @@ type LoginRequest struct {
 	Username        string
 	// LoginPluginHandler 登录态插件请求应答挂点（mod 握手用）。
 	// nil 则统一以不理解拒绝（vanilla 语义）。
-	// 返回 understood=false 或 error 均按拒绝应答。
+	// 返回 understood=false 时仅回复关联编号和拒绝标志，不携带数据。
 	LoginPluginHandler func(messageID int32, channel string, data []byte) (responseData []byte, understood bool)
 	// AddressSuffix 握手地址后缀（如 "\x00FML3\x00" mod 客户端身份标记）。
 	// 空串为纯 vanilla 身份。
@@ -53,12 +53,12 @@ type LoginResult struct {
 	UUID     [16]byte
 }
 
-// PerformHandshakeAndLogin 在已建立的 Conn 上执行握手+离线登录，
-// 成功后连接处于 play 态。processPlayPacket 为进入 play 后首批
-// 包的最小处理回调（登录完成的确认窗口），登录流程内只消费到
-// login success 为止。
+// PerformHandshakeAndLogin 在已建立的 Conn 上执行握手和登录。
+// 763 成功后进入 play，764 起还需调用 TraverseConfiguration 完成配置。
 func PerformHandshakeAndLogin(c *Conn, req LoginRequest) (*LoginResult, error) {
-	sm := NewStateMachine()
+	if err := c.changePhase(req.ProtocolVersion, StateHandshake, StateLogin, nil); err != nil {
+		return nil, err
+	}
 
 	// 1. 握手包（serverbound handshake 0x00）
 	hw := wire.NewWriterCap(64)
@@ -69,9 +69,6 @@ func PerformHandshakeAndLogin(c *Conn, req LoginRequest) (*LoginResult, error) {
 	hw.VarInt(2) // next state: login
 	if err := c.Send(hw.Bytes()); err != nil {
 		return nil, fmt.Errorf("发送握手包失败: %w", err)
-	}
-	if err := sm.Transition(StateLogin); err != nil {
-		return nil, err
 	}
 
 	// 2. 登录开始（serverbound login start 0x00：username + 可选 UUID）
@@ -104,6 +101,7 @@ func PerformHandshakeAndLogin(c *Conn, req LoginRequest) (*LoginResult, error) {
 			}
 			switch id {
 			case cbLoginDisconnect:
+				c.shutdown()
 				// 登录态断开原因在新协议仍是 JSON 字符串，配置态与游玩态才使用网络 NBT。
 				reason := r.String(262144)
 				return nil, fmt.Errorf("%w: %s", ErrLoginDisconnected, reason)
@@ -119,12 +117,19 @@ func PerformHandshakeAndLogin(c *Conn, req LoginRequest) (*LoginResult, error) {
 				c.SetCompression(int(threshold))
 			case cbLoginPluginRequest:
 				msgID := r.VarInt()
-				channel := r.String(32767)
-				data := r.Rest()
+				channel, data, err := readPluginPayload(r, req.ProtocolVersion, StateLogin)
+				if err != nil {
+					return nil, err
+				}
 				var respData []byte
 				understood := false
 				if req.LoginPluginHandler != nil {
 					respData, understood = req.LoginPluginHandler(msgID, channel, data)
+				}
+				if !understood {
+					respData = nil
+				} else if len(respData) > MaxLoginPayloadBytes {
+					return nil, &PayloadError{req.ProtocolVersion, StateLogin, ErrPayloadTooLarge}
 				}
 				resp := wire.NewWriterCap(len(respData) + 16)
 				resp.VarInt(sbLoginPluginResponse)
@@ -134,7 +139,7 @@ func PerformHandshakeAndLogin(c *Conn, req LoginRequest) (*LoginResult, error) {
 					resp.Write(respData)
 				}
 				if err := c.Send(resp.Bytes()); err != nil {
-					return nil, err
+					return nil, &PayloadError{req.ProtocolVersion, StateLogin, err}
 				}
 			case cbLoginCookieRequest:
 				if req.ProtocolVersion < 766 {
@@ -158,14 +163,16 @@ func PerformHandshakeAndLogin(c *Conn, req LoginRequest) (*LoginResult, error) {
 				if err != nil {
 					return nil, err
 				}
+				next := StatePlay
+				var ack []byte
 				if req.ProtocolVersion >= 764 {
 					// 764+（1.20.2+）须回 login acknowledged（serverbound 0x03 空体）
 					// 服务器才切入 configuration 阶段——缺它则双方互等死锁。
-					ack := wire.NewWriterCap(4)
-					ack.VarInt(sbLoginAcknowledged)
-					if err := c.Send(ack.Bytes()); err != nil {
-						return nil, fmt.Errorf("发送 login acknowledged 失败: %w", err)
-					}
+					next = StateConfiguration
+					ack = wire.AppendVarInt(nil, sbLoginAcknowledged)
+				}
+				if err := c.changePhase(req.ProtocolVersion, StateLogin, next, ack); err != nil {
+					return nil, err
 				}
 				return res, nil
 			default:
