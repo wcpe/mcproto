@@ -1,6 +1,7 @@
 package session
 
 import (
+	"fmt"
 	"time"
 
 	"github.com/wcpe/mcproto/internal/wire"
@@ -50,6 +51,10 @@ func NewPlayHandler(c *Conn, ids PlayPacketIDs) *PlayHandler {
 // HandleFrame 处理一个 play 态载荷帧（包 ID + 数据）。
 // 返回 true 表示该帧已被生存层消费（keepalive/传送），false 交给上层。
 func (h *PlayHandler) HandleFrame(frame []byte) (consumed bool, err error) {
+	protocol := h.conn.phase.snapshot().protocol
+	if err := h.conn.checkPlay(protocol); err != nil {
+		return false, err
+	}
 	r := wire.NewReader(frame)
 	id := r.VarInt()
 	if r.Err() != nil {
@@ -57,11 +62,14 @@ func (h *PlayHandler) HandleFrame(frame []byte) (consumed bool, err error) {
 	}
 	switch id {
 	case h.ids.ClientboundKeepalive:
+		if r.Remaining() != 8 {
+			return true, fmt.Errorf("keep_alive 载荷应为 8 字节")
+		}
 		ka := r.Int64()
 		resp := wire.NewWriterCap(11)
 		resp.VarInt(h.ids.ServerboundKeepalive)
 		resp.Int64(ka)
-		return true, h.conn.Send(resp.Bytes())
+		return true, h.conn.sendAt(protocol, StatePlay, resp.Bytes())
 	case h.ids.ClientboundSyncPosition:
 		x := r.Float64()
 		y := r.Float64()
@@ -73,10 +81,13 @@ func (h *PlayHandler) HandleFrame(frame []byte) (consumed bool, err error) {
 		if r.Err() != nil {
 			return true, r.Err()
 		}
+		if r.Remaining() != 0 {
+			return true, fmt.Errorf("传送包长度不符")
+		}
 		resp := wire.NewWriterCap(5)
 		resp.VarInt(h.ids.ServerboundConfirmTp)
 		resp.VarInt(teleportID)
-		if err := h.conn.Send(resp.Bytes()); err != nil {
+		if err := h.conn.sendAt(protocol, StatePlay, resp.Bytes()); err != nil {
 			return true, err
 		}
 		if h.OnTeleport != nil {

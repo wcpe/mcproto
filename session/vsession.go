@@ -67,7 +67,7 @@ func (v *VersionedConn) SendPlay(name string, values map[string]any) error {
 	// 移动系静态快速路径：20hz×N bot 的最大热路径。
 	// 布局经 schema 校验匹配才启用，不符即回退解释器——正确性永远优先。
 	if encoded, ok := v.tryFastMovement(id, name, values); ok {
-		return v.Send(encoded)
+		return v.sendAt(v.Protocol, StatePlay, encoded)
 	}
 	return v.sendByID("play", "toServer", id, name, values)
 }
@@ -292,14 +292,14 @@ func (v *VersionedConn) sendByID(state, dir string, id int32, name string, value
 	if !ok {
 		// 无类型定义的包：仅发 id（keepalive 等简单包的值手工编码由调用方负责的场景）
 		if values == nil {
-			return v.Send(body.Bytes())
+			return v.sendAt(v.Protocol, StatePlay, body.Bytes())
 		}
 		return fmt.Errorf("包类型 %s 未注册", name)
 	}
 	if err := schema.Write(v.Reg, ty, values, body, nil); err != nil {
 		return fmt.Errorf("包 %s 编码失败: %w", name, err)
 	}
-	return v.Send(body.Bytes())
+	return v.sendAt(v.Protocol, StatePlay, body.Bytes())
 }
 
 // HandleFrame 版本无关包分派：keepalive 应答与传送确认按语义名识别。
@@ -310,8 +310,8 @@ func (v *VersionedConn) HandleFrame(payload []byte) (string, bool, error) {
 		return "", false, &PayloadError{v.Protocol, StatePlay, ErrPayloadProtocol}
 	}
 	if v.Conn != nil {
-		if bound := v.phase.protocol.Load(); bound != 0 && bound != v.Protocol {
-			return "", false, &PayloadError{v.Protocol, StatePlay, ErrPayloadProtocol}
+		if err := v.checkPlay(v.Protocol); err != nil {
+			return "", false, err
 		}
 	}
 	r := wire.NewReader(payload)
@@ -324,6 +324,8 @@ func (v *VersionedConn) HandleFrame(payload []byte) (string, bool, error) {
 		return fmt.Sprintf("unknown_%#x", id), false, nil
 	}
 	switch name {
+	case "login", "respawn":
+		return name, false, v.observeWorldChange(name, r)
 	case "custom_payload":
 		consumed, err := v.receivePayload(r)
 		return name, consumed, err
@@ -356,7 +358,7 @@ func (v *VersionedConn) HandleFrame(payload []byte) (string, bool, error) {
 		out := wire.NewWriterCap(size + 5)
 		out.VarInt(outID)
 		out.Write(r.Rest())
-		return name, true, v.Send(out.Bytes())
+		return name, true, v.sendAt(v.Protocol, StatePlay, out.Bytes())
 	case "chunk_batch_finished":
 		if count := r.VarInt(); r.Err() != nil || count < 0 || r.Remaining() != 0 {
 			return name, true, fmt.Errorf("区块批次计数无效")
@@ -376,14 +378,7 @@ func (v *VersionedConn) HandleFrame(payload []byte) (string, bool, error) {
 		if !ok || r.Err() != nil || r.Remaining() != 0 || m["teleportId"] == nil {
 			return name, true, fmt.Errorf("传送包字段不完整或长度不符")
 		}
-		correction := correctionFromFields(m)
-		if v.OnCorrection != nil {
-			return name, true, v.OnCorrection(correction)
-		}
-		if v.OnTeleport != nil {
-			v.OnTeleport(correction.X, correction.Y, correction.Z)
-		}
-		return name, true, v.SendPlay("teleport_confirm", map[string]any{"teleportId": int64(correction.ID)})
+		return name, true, v.handlePosition(correctionFromFields(m))
 	}
 	return name, false, nil
 }
@@ -479,5 +474,5 @@ func (v *VersionedConn) SendPlayTyped(name string, packet any) error {
 	if name == "configuration_acknowledged" {
 		return v.acknowledgeConfiguration(w.Bytes())
 	}
-	return v.Send(w.Bytes())
+	return v.sendAt(v.Protocol, StatePlay, w.Bytes())
 }

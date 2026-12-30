@@ -155,7 +155,7 @@ func (v *VersionedConn) SendMovement(p PlayerPose, position, look, ground, colli
 		flags |= 2
 	}
 	w.Byte(flags)
-	return v.Send(w.Bytes())
+	return v.sendAt(v.Protocol, StatePlay, w.Bytes())
 }
 
 // SendClientInformation 发送原版语言、主手、皮肤和可视距离设置。764 起改在配置阶段发送。
@@ -187,5 +187,8 @@ func (v *VersionedConn) SendClientInformation(view int) error {
 	if v.Protocol >= 768 {
 		w.VarInt(0)
 	}
-	return v.Send(w.Bytes())
+	if v.Protocol >= 764 {
+		return v.sendAt(v.Protocol, StateConfiguration, w.Bytes())
+	}
+	return v.sendAt(v.Protocol, StatePlay, w.Bytes())
 }

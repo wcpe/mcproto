@@ -18,12 +18,7 @@ func (c *Conn) PluginChannels() PluginChannels {
 	p := &c.phase
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return PluginChannels{Phase: p.state.Current(), Local: p.declared.Snapshot(), Peer: p.peer.Snapshot()}
-}
-
-func (p *connectionPhase) clearChannels() {
-	p.declared = wire.ChannelSet{}
-	p.peer = wire.ChannelSet{}
+	return PluginChannels{Phase: c.State(), Local: p.declared.Snapshot(), Peer: p.peer.Snapshot()}
 }
 
 // 只解析标准的两种公告。未知频道与加载器私有协议必须保留完整的原始数据。
@@ -32,7 +27,7 @@ func (c *Conn) incomingPayload(protocol int32, stage State, r *wire.Reader) (str
 	p := &c.phase
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if err := p.check(protocol, stage); err != nil {
+	if err := p.snapshot().check(protocol, stage); err != nil {
 		return "", nil, err
 	}
 	ch, data, err := readPluginPayload(r, protocol, stage)

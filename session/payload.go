@@ -54,32 +54,44 @@ func (e *PayloadError) Error() string {
 // Unwrap 保留连接、队列及调用方回调错误的匹配能力。
 func (e *PayloadError) Unwrap() error { return e.cause }
 
-// 同一条连接只有一个状态机。插件消息的准入、入队和阶段确认共用锁，
+// 同一条连接只有一个状态机。语义发送的准入、入队和阶段确认共用锁，
 // 因而旧阶段消息不会排在新阶段确认包之后。钩子和网络读写不在锁内执行。
 type connectionPhase struct {
 	mu             sync.Mutex
-	state          StateMachine
-	protocol       atomic.Int32 // 握手时绑定，读循环按包核对，无需竞争阶段写锁。
+	binding        atomic.Pointer[phaseBinding]
 	epoch          uint64
 	traversing     bool
+	pending        atomic.Pointer[WorldChange]
 	declared, peer wire.ChannelSet
+}
+
+// 只有阶段切换才发布新快照。协议号和状态一起读取，正常收包不竞争写锁。
+type phaseBinding struct {
+	protocol int32
+	state    StateMachine
+}
+
+func (p *connectionPhase) snapshot() phaseBinding {
+	if current := p.binding.Load(); current != nil {
+		return *current
+	}
+	return phaseBinding{}
 }
 
 // State 返回当前阶段的瞬时快照。实际发送仍会在入队时核对阶段。
 func (c *Conn) State() State {
-	c.phase.mu.Lock()
-	defer c.phase.mu.Unlock()
-	return c.phase.state.Current()
+	current := c.phase.snapshot()
+	return current.state.Current()
 }
 
-func (p *connectionPhase) check(protocol int32, stage State) error {
+func (p phaseBinding) check(protocol int32, stage State) error {
 	switch {
 	case p.state.Current() == StateClosed:
 		return &PayloadError{protocol, stage, ErrConnClosed}
+	case stage != StateHandshake && p.protocol != 0 && protocol != p.protocol:
+		return &PayloadError{protocol, stage, ErrPayloadProtocol}
 	case p.state.Current() != stage:
 		return &PayloadError{protocol, stage, ErrPayloadPhase}
-	case stage != StateHandshake && protocol != p.protocol.Load():
-		return &PayloadError{protocol, stage, ErrPayloadProtocol}
 	}
 	return nil
 }
@@ -91,10 +103,11 @@ func (c *Conn) changePhase(protocol int32, from, to State, ack []byte) error {
 	p := &c.phase
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if err := p.check(protocol, from); err != nil {
+	next := p.snapshot()
+	if err := next.check(protocol, from); err != nil {
 		return err
 	}
-	if !p.state.CanTransition(to) {
+	if err := next.state.Transition(to); err != nil {
 		return &PayloadError{protocol, from, ErrPayloadPhase}
 	}
 	if ack != nil {
@@ -103,12 +116,13 @@ func (c *Conn) changePhase(protocol int32, from, to State, ack []byte) error {
 		}
 	}
 	if from == StateHandshake {
-		p.protocol.Store(protocol)
+		next.protocol = protocol
 	}
-	p.clearChannels()
+	p.clearPhaseData()
 	p.epoch++
 	p.traversing = false
-	return p.state.Transition(to)
+	p.binding.Store(&next)
+	return nil
 }
 
 func (v *VersionedConn) acknowledgeConfiguration(encoded []byte) error {
@@ -132,7 +146,7 @@ func (c *Conn) beginConfiguration(protocol int32) (uint64, error) {
 	p := &c.phase
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if err := p.check(protocol, StateConfiguration); err != nil {
+	if err := p.snapshot().check(protocol, StateConfiguration); err != nil {
 		return 0, err
 	}
 	if p.traversing {
@@ -150,7 +164,7 @@ func (c *Conn) endConfiguration(epoch uint64) {
 	if epoch == p.epoch {
 		p.traversing = false
 		p.epoch++
-		p.clearChannels()
+		p.clearPhaseData()
 	}
 }
 
@@ -183,7 +197,7 @@ func (c *Conn) sendPayload(reg *schema.Registry, protocol int32, stage State, ep
 	p := &c.phase
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if err := p.check(protocol, stage); err != nil {
+	if err := p.snapshot().check(protocol, stage); err != nil {
 		return err
 	}
 	if epoch != 0 && epoch != p.epoch {
@@ -242,7 +256,7 @@ func (v *VersionedConn) PlayPayloadSender() (func(string, []byte) error, error) 
 	}
 	c.phase.mu.Lock()
 	defer c.phase.mu.Unlock()
-	if err := c.phase.check(protocol, StatePlay); err != nil {
+	if err := c.phase.snapshot().check(protocol, StatePlay); err != nil {
 		return nil, err
 	}
 	if !payloadRegistry(reg, protocol) {

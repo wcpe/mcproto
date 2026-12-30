@@ -35,6 +35,10 @@ type ConfigHooks struct {
 // protocol<764 的直连登录无此阶段（1.20.1 及以前登录后直进 play）。
 func TraverseConfiguration(c *Conn, reg *schema.Registry, protocol int32, hooks *ConfigHooks) error {
 	if protocol < 764 {
+		// 旧版无需读写配置包，但不能让绑定新版本的连接误报配置已结束。
+		if c != nil && c.phase.snapshot().protocol != 0 {
+			return c.checkPlay(protocol)
+		}
 		return nil
 	}
 	if c == nil {
