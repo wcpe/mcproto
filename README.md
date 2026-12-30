@@ -62,6 +62,6 @@ func main() {
 
 ## 文档与协作
 
-- [公开 API](API.md) · [会话与加载器](docs/session/README.md) · [登录、重生与切服](docs/session/lifecycle.md) · [接入新版本](docs/protocol/new-version-onboarding.md) · [文档索引](docs/README.md)
+- [公开 API](API.md) · [会话与加载器](docs/session/README.md) · [登录、重生与切服](docs/session/lifecycle.md) · [方块变化与挖掘确认](docs/session/block-events.md) · [接入新版本](docs/protocol/new-version-onboarding.md) · [文档索引](docs/README.md)
 - [变更记录](CHANGELOG.md) · [手动发布与回退](docs/releases/release.md) · [使用支持](SUPPORT.md)
 - [贡献指南](CONTRIBUTING.md) · [行为准则](CODE_OF_CONDUCT.md) · [私密安全报告](SECURITY.md) · [MIT 许可证](LICENSE)
