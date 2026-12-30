@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- 增加[方块变化与挖掘确认](docs/session/block-events.md)的严格解码入口，覆盖单块、批量状态更新和服务端 sequence 确认，并补充 763、767、770、774 的独立字节回归。
+
 - 新增 [`Conn.PendingWorldChange`](docs/session/lifecycle.md)，区分游戏阶段进入世界、重生之后的首个位置校正与普通传送。已通过会话入口登录的连接会拒绝错误阶段的游戏分派、动作和客户端设置。重配置时暂停游戏操作，按新阶段重建状态，详见[迁移与兼容边界](docs/session/lifecycle.md#代理与兼容边界)。
 
 - 插件消息收发按连接阶段、协议号和方向校验。配置和游戏阶段的延迟发送可绑定到当前轮次，错误与调试输出省略原始插件数据。直接包装裸连接的调用方需改用[登录与配置入口](docs/session/plugin-messages.md#错误与迁移)。
