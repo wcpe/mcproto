@@ -114,6 +114,8 @@ protocol=767 play=12 09 74 65 73 74 3a 73 79 6e 63 2a
 3. 持续调用 `Conn.ReadPayload`，逐个把解帧后的消息交给 `VersionedConn.HandleFrame`，检查错误和返回的 `consumed`。处理未消费的业务包。构造注册表或连接对象本身不会启动读循环。
 4. 处理断线和取消，停止写入并关闭连接。需要重连、世界状态或动作调度时可直接使用 [mcbot SDK](https://github.com/wcpe/mcbot/tree/main/bot)。
 
+使用 `Conn.PendingWorldChange()` 识别校正之前的世界切换信号。代理切服可能复用同一条连接。参见[登录、重生与切服](lifecycle.md)，包含处理同批次重配置和后续游戏帧的读循环示例。
+
 ## 加载器画像
 
 在建连前构造 `modproto.SimProfile` 并检查 `profile.Validate()` 返回的错误。协议号始终由游戏版本决定。各阶段只处理对应的消息。数据方向、应答义务、上限和重配置顺序见[插件消息与频道](plugin-messages.md)。

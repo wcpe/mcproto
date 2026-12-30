@@ -310,9 +310,11 @@ func (c *Conn) WriteError() error {
 func (c *Conn) shutdown() {
 	c.closeOnce.Do(func() {
 		c.phase.mu.Lock()
+		next := c.phase.snapshot()
+		_ = next.state.Transition(StateClosed)
+		c.phase.clearPhaseData()
+		c.phase.binding.Store(&next)
 		c.closed.Store(true)
-		_ = c.phase.state.Transition(StateClosed)
-		c.phase.clearChannels()
 		c.phase.mu.Unlock()
 		close(c.done)
 		// 先关底层 socket：写循环若阻塞在 Write（对端不消费）
