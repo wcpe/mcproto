@@ -48,12 +48,17 @@ type Conn struct {
 	backlog   [][]byte
 }
 
-// writeItem 写队列元素。enableEncryption 非空表示这是登录加密应答帧：
-// 该帧以明文写出后立刻启用双向加密，并通过 done 通知等待方。
+// 同一次校正的确认和坐标回报共用一个队列位置，写出时仍是两帧。
+// 仅在登录时分配加密切换参数，避免扩大每个常驻队列元素。
 type writeItem struct {
 	payload          []byte
-	enableEncryption []byte
-	done             chan error
+	followUp         []byte
+	enableEncryption *encryptionSwitch
+}
+
+type encryptionSwitch struct {
+	secret []byte
+	done   chan error
 }
 
 // PushbackFrames 将未消费帧按序回吐——下次 ReadPayload 优先返回。
@@ -105,7 +110,11 @@ func (c *Conn) SetCompression(threshold int) {
 
 // Send 将一个载荷（包 ID+数据，无 framing）排入写队列。
 // 连接关闭后返回 ErrConnClosed 而非 panic；队列满返回 ErrQueueFull。
-func (c *Conn) Send(payload []byte) (err error) {
+func (c *Conn) Send(payload []byte) error {
+	return c.enqueue(payload, nil)
+}
+
+func (c *Conn) enqueue(payload, followUp []byte) (err error) {
 	if c.closed.Load() {
 		return ErrConnClosed
 	}
@@ -118,7 +127,7 @@ func (c *Conn) Send(payload []byte) (err error) {
 		}
 	}()
 	select {
-	case c.queue <- writeItem{payload: payload}:
+	case c.queue <- writeItem{payload: payload, followUp: followUp}:
 		return nil
 	case <-c.done:
 		return ErrConnClosed
@@ -140,8 +149,7 @@ func (c *Conn) SendEncryptionResponse(payload, secret []byte) error {
 	done := make(chan error, 1)
 	item := writeItem{
 		payload:          payload,
-		enableEncryption: append([]byte(nil), secret...),
-		done:             done,
+		enableEncryption: &encryptionSwitch{secret: append([]byte(nil), secret...), done: done},
 	}
 	select {
 	case c.queue <- item:
@@ -187,19 +195,27 @@ func (c *Conn) writeLoop() {
 			}
 			return append(dst, frame...)
 		}
-		scratch = appendEncoded(scratch, item.payload)
+		frames := 0
+		appendItem := func(it writeItem) {
+			scratch = appendEncoded(scratch, it.payload)
+			frames++
+			if it.followUp != nil {
+				scratch = appendEncoded(scratch, it.followUp)
+				frames++
+			}
+		}
+		appendItem(item)
 		if item.enableEncryption == nil {
 		drain:
-			for drained := 1; drained < 256 && len(scratch) < 60*1024; {
+			for frames < 256 && len(scratch) < 60*1024 {
 				select {
 				case next := <-c.queue:
-					// 加密切换帧必须独占一次写：不能并入明文批。
-					if next.enableEncryption != nil {
+					// 加密切换帧独占一次写。批次只剩一帧空间时将整对留给下一批。
+					if next.enableEncryption != nil || frames == 255 && next.followUp != nil {
 						deferred = &next
 						break drain
 					}
-					scratch = appendEncoded(scratch, next.payload)
-					drained++
+					appendItem(next)
 				default:
 					break drain
 				}
@@ -211,13 +227,13 @@ func (c *Conn) writeLoop() {
 			c.shutdown()
 			return
 		}
-		if item.enableEncryption != nil {
-			if err := c.activateEncryption(item.enableEncryption); err != nil {
-				item.done <- err
+		if change := item.enableEncryption; change != nil {
+			if err := c.activateEncryption(change.secret); err != nil {
+				change.done <- err
 				_ = c.nc.Close()
 				return
 			}
-			item.done <- nil
+			change.done <- nil
 		}
 	}
 }

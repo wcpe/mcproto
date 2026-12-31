@@ -21,6 +21,8 @@ type VersionedConn struct {
 	// 未设置时保留 OnTeleport 的原始坐标通知与自动确认。
 	OnCorrection func(PositionCorrection) error
 	OnTeleport   func(x, y, z float64)
+	// OnRotation 接管仅视角校正。未设置时保留未消费语义，不自动发送移动或传送确认。
+	OnRotation func(RotationCorrection) error
 	// moveLayout 移动包布局校验缓存：name → 是否匹配静态假设。
 	// 校验结果为 schema 静态属性，生命周期内不变——每包重校验曾使
 	// fast path 比解释器还慢（基准实证 212ns vs 148ns），缓存后即返真。
@@ -47,6 +49,10 @@ func (v *VersionedConn) SendPlay(name string, values map[string]any) error {
 		return v.SendCustomPayload(channel, data)
 	case "configuration_acknowledged":
 		return v.acknowledgeConfiguration(nil)
+	case "teleport_confirm", "position", "position_look", "look", "flying":
+		if !payloadRegistry(v.Reg, v.Protocol) {
+			return &PayloadError{v.Protocol, StatePlay, ErrPayloadProtocol}
+		}
 	}
 	id, ok := v.Reg.PacketID("play", "toServer", name)
 	if !ok {
@@ -365,6 +371,11 @@ func (v *VersionedConn) HandleFrame(payload []byte) (string, bool, error) {
 		}
 		// 接收端没有渲染开销，采用原版初始每 tick 接收速率，释放下一批的流控窗口。
 		return name, true, v.SendPlay("chunk_batch_received", map[string]any{"chunksPerTick": float32(7)})
+	case "player_rotation":
+		if v.OnRotation == nil {
+			return name, false, nil
+		}
+		return name, true, v.handleRotation(r)
 	case "position", "position_look":
 		ty, ok := v.Reg.LookupDir("play", "toClient", "packet_"+name)
 		if !ok {
@@ -378,7 +389,11 @@ func (v *VersionedConn) HandleFrame(payload []byte) (string, bool, error) {
 		if !ok || r.Err() != nil || r.Remaining() != 0 || m["teleportId"] == nil {
 			return name, true, fmt.Errorf("传送包字段不完整或长度不符")
 		}
-		return name, true, v.handlePosition(correctionFromFields(m))
+		c := correctionFromFields(m)
+		if !c.validPosition() || !validAngles(c.Yaw, c.Pitch) || !finite(c.DX) || !finite(c.DY) || !finite(c.DZ) {
+			return name, true, fmt.Errorf("位置校正包含非有限值")
+		}
+		return name, true, v.handlePosition(c)
 	}
 	return name, false, nil
 }

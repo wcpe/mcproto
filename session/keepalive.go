@@ -37,8 +37,8 @@ type PlayHandler struct {
 	conn *Conn
 	ids  PlayPacketIDs
 
-	// OnTeleport 传送回调：参数为传送后的坐标与传送 id，
-	// 上层 bot 行为层需要它来同步自己的位置认知。可为 nil。
+	// OnTeleport 收到包中的原始坐标与传送编号，坐标可能是相对值。
+	// 需要解析相对位和视角时请使用 VersionedConn.OnCorrection。
 	OnTeleport func(x, y, z float64, teleportID int32)
 	// OnUnknownPacket 其余 play 包旁路回调（实体跟踪等上层理解层挂点）。可为 nil。
 	OnUnknownPacket func(id int32, payload []byte)
@@ -74,15 +74,17 @@ func (h *PlayHandler) HandleFrame(frame []byte) (consumed bool, err error) {
 		x := r.Float64()
 		y := r.Float64()
 		z := r.Float64()
-		_ = r.Float32() // yaw
-		_ = r.Float32() // pitch
-		_ = r.Byte()    // flags
+		yaw, pitch := r.Float32(), r.Float32()
+		_ = r.Byte() // flags
 		teleportID := r.VarInt()
 		if r.Err() != nil {
 			return true, r.Err()
 		}
 		if r.Remaining() != 0 {
 			return true, fmt.Errorf("传送包长度不符")
+		}
+		if !finite(x) || !finite(y) || !finite(z) || !validAngles(yaw, pitch) {
+			return true, fmt.Errorf("位置校正包含非有限值")
 		}
 		resp := wire.NewWriterCap(5)
 		resp.VarInt(h.ids.ServerboundConfirmTp)

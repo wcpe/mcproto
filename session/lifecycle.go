@@ -39,6 +39,10 @@ func (p *connectionPhase) clearPhaseData() {
 // 仅由会话登录入口绑定的连接执行阶段约束。保留裸连接上的离线编解码和旧版帧处理能力。
 // 写入检查与入队由同一把锁保护，旧阶段的包不能越过阶段切换确认。
 func (c *Conn) sendAt(protocol int32, stage State, data []byte) error {
+	return c.sendPairAt(protocol, stage, data, nil)
+}
+
+func (c *Conn) sendPairAt(protocol int32, stage State, data, followUp []byte) error {
 	if c == nil {
 		return ErrConnClosed
 	}
@@ -51,7 +55,7 @@ func (c *Conn) sendAt(protocol int32, stage State, data []byte) error {
 			return err
 		}
 	}
-	return c.Send(data)
+	return c.enqueue(data, followUp)
 }
 
 // 错误阶段的包号可能和游戏包重叠，必须在查表、回调及自动应答之前拒绝。
@@ -102,7 +106,7 @@ func (v *VersionedConn) handlePosition(correction PositionCorrection) error {
 		if v.OnTeleport != nil {
 			v.OnTeleport(correction.X, correction.Y, correction.Z)
 		}
-		err = v.SendPlay("teleport_confirm", map[string]any{"teleportId": int64(correction.ID)})
+		err = v.ConfirmTeleport(correction.ID)
 	}
 	// 回调可以重入读循环。只有成功处理且仍是原来的信号时才能清除，
 	// 即使下一轮收到了同类型的 login，也不能被上轮回调覆盖。
