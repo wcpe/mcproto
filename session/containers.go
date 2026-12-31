@@ -3,17 +3,14 @@ package session
 import "fmt"
 
 // 容器与物品操作：窗口点击、快捷栏切换、方块放置、创造模式物品设置。
-// slot 编码形态由 schema 数据驱动（present bool + 条件 itemId/itemCount/nbtData）。
+// 保留既有的槽位输入形态。窗口同步和完整的事务请求由 ContainerItem 描述。
 
-// EmptySlot 空槽位值形态。
-// 763-765 以 present=false 表示空槽；766-769 的 Slot 以 itemCount=0 作为
-// switch 判别并在真分支才写 itemId，故同时给出 itemCount=0；770+ 的
-// Option<HashedSlot> 由调用方按 nil 写 option=false。
+// EmptySlot 供兼容入口构造空槽。WindowClick 会根据版本选择存在标记、零数量或空的 HashedSlot。
 func EmptySlot() map[string]any {
 	return map[string]any{"present": false, "itemCount": int64(0)}
 }
 
-// ItemSlot 物品槽位值形态（nbtData nil 为无 nbt）。
+// ItemSlot 供兼容入口构造物品。仅旧版物品使用 NBT，组件物品请使用 ContainerItem。
 func ItemSlot(itemID int32, count int8, nbt any) map[string]any {
 	return map[string]any{
 		"present":   true,
@@ -52,86 +49,35 @@ const (
 	ClickDoubleClick ClickMode = 6 // 双击聚拢
 )
 
-// ChangedSlot 窗口点击后的槽位变更回声。
+// ChangedSlot 表示客户端预测点击完成后的一个槽位。
 type ChangedSlot struct {
 	Location int16
 	Item     map[string]any // EmptySlot/ItemSlot 形态
 }
 
-// WindowClick 容器窗口点击。
-// changedSlots 通常回声服务器同步状态（压测可传空）；cursorItem 为鼠标持有物。
+// WindowClick 保留原有的八位窗口编号和物品参数。宽编号及组件值可使用 SendContainerClick。
+// changedSlots 与 cursorItem 描述点击后的预测内容，不代表服务端已接受请求。
 func (v *VersionedConn) WindowClick(windowID uint8, stateID int32, slot int16, mouseButton int8, mode ClickMode, changedSlots []ChangedSlot, cursorItem map[string]any) error {
-	arr := make([]any, len(changedSlots))
-	for i, cs := range changedSlots {
-		item := any(cs.Item)
-		if v.Protocol >= 770 && emptyWindowSlot(cs.Item) {
-			item = nil
+	if !payloadRegistry(v.Reg, v.Protocol) {
+		return ErrPayloadProtocol
+	}
+	if len(changedSlots) > maxChangedSlots {
+		return ErrContainerField
+	}
+	click := ContainerClick{WindowID: int32(windowID), StateID: stateID, Slot: slot, MouseButton: mouseButton, Mode: mode}
+	for _, change := range changedSlots {
+		item, err := v.legacyClickItem(change.Item)
+		if err != nil {
+			return err
 		}
-		arr[i] = map[string]any{
-			"location": int64(cs.Location),
-			"item":     item,
-		}
+		click.ChangedSlots = append(click.ChangedSlots, ContainerChange{Location: change.Location, Item: item})
 	}
-	cursor := any(cursorItem)
-	if v.Protocol >= 770 && emptyWindowSlot(cursorItem) {
-		cursor = nil
+	cursor, err := v.legacyClickItem(cursorItem)
+	if err != nil {
+		return err
 	}
-	return v.SendPlay("window_click", map[string]any{
-		"windowId":     int64(windowID),
-		"stateId":      int64(stateID),
-		"slot":         int64(slot),
-		"mouseButton":  int64(mouseButton),
-		"mode":         int64(mode),
-		"changedSlots": arr,
-		"cursorItem":   cursor,
-	})
-}
-
-// emptyWindowSlot 判断槽位形态是否为空。770+ 的 window_click 使用
-// Option<HashedSlot>，空槽必须写 option=false；旧版本仍传 EmptySlot()。
-func emptyWindowSlot(item map[string]any) bool {
-	if item == nil {
-		return true
-	}
-	if present, ok := item["present"].(bool); ok && !present {
-		return true
-	}
-	if count, ok := item["itemCount"]; ok {
-		if n, ok := slotCount(count); ok {
-			return n <= 0
-		}
-	}
-	return false
-}
-
-func slotCount(v any) (int64, bool) {
-	switch n := v.(type) {
-	case int:
-		return int64(n), true
-	case int8:
-		return int64(n), true
-	case int16:
-		return int64(n), true
-	case int32:
-		return int64(n), true
-	case int64:
-		return n, true
-	case uint:
-		return int64(n), true
-	case uint8:
-		return int64(n), true
-	case uint16:
-		return int64(n), true
-	case uint32:
-		return int64(n), true
-	case uint64:
-		return int64(n), true
-	case float32:
-		return int64(n), true
-	case float64:
-		return int64(n), true
-	}
-	return 0, false
+	click.CarriedItem = cursor
+	return v.SendContainerClick(click)
 }
 
 // SetHeldItem 切换主手快捷栏槽位（0-8）。
@@ -149,7 +95,7 @@ func (v *VersionedConn) SetCreativeSlot(slot int16, item map[string]any) error {
 
 // CloseWindow 关闭容器窗口。
 func (v *VersionedConn) CloseWindow(windowID uint8) error {
-	return v.SendPlay("close_window", map[string]any{"windowId": int64(windowID)})
+	return v.CloseContainer(int32(windowID))
 }
 
 // CraftRecipe 合成请求（recipe book 路径——自动化合成的 vanilla 标准方式）。

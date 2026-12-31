@@ -20,6 +20,7 @@
 - [原版操作](session/vanilla.go)和[常用动作](session/actions.go)提供协议封装。业务状态、动作调度与重试由调用方负责。
 - [移动与位置校正](docs/session/movement.md)使用 `VersionedConn.SendMovement` 上报姿态。接管 `OnCorrection` 后用 `PositionCorrection.Resolve` 和 `ConfirmPosition` 依次处理每个传送编号。768 起可以通过 `OnRotation` 和 `RotationCorrection.Resolve` 单独更新视角。
 - [登录、重生与切服](docs/session/lifecycle.md)使用 `Conn.PendingWorldChange()` 查询游戏阶段尚未配对位置校正的世界包。在 `OnCorrection` 或 `OnTeleport` 中读取 `session.WorldChangeNone`、`session.WorldChangeLogin` 或 `session.WorldChangeRespawn`。信号由 `VersionedConn.HandleFrame` 更新，不代表服务端已接受移动。
+- [窗口与物品槽位](docs/session/containers.md)使用 `VersionedConn.DecodeContainerEvent` 读取全量、单槽和光标回写，通过 `ContainerEvent.StateFor` 选择当前窗口的状态编号。用 `SendContainerClick`、`CloseContainer` 发送请求，测试对端可用 `DecodeContainerClick` 核对点击字段。
 - [方块变化与挖掘确认](docs/session/block-events.md)使用 `VersionedConn.DecodeBlockEvent` 解码单块、批量变化和服务端 sequence 确认。`Dig`、`PlaceBlock` 与 `UseItem` 的写入只表示协议请求已发送。
 - [实体事件与交互](docs/session/entities.md)使用 `VersionedConn.DecodeEntityEvent` 解码生成、移动、传送、元数据和战斗反馈。`EntityEvent.DeltaBlocks` 换算相对位移，`EntityIDs` 与 `Players` 分别表示停止跟踪的实体编号和玩家列表 UUID。`Attack`、`Interact`、`InteractAt` 只发送请求，业务结果需由服务端确认。
 - [下行消息](docs/session/messages.md)使用 `VersionedConn.DecodeMessage(name, body, includeComponent)`。传入去掉包号的 play 包体，返回 `(session.Message, bool, error)`。普通聊天、系统消息和动作栏分别对应 `MessageChat`、`MessageSystem` 和 `MessageActionBar`。

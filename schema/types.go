@@ -121,7 +121,7 @@ type RegistryEntryHolder struct {
 
 func (*RegistryEntryHolder) typeNode() {}
 
-// RegistryEntryHolderSet 注册表集合引用（id+1 或内联 id 列表）。
+// RegistryEntryHolderSet 注册表集合引用。零前缀后跟标签名，否则前缀为编号数量加一。
 type RegistryEntryHolderSet struct {
 	Base Type
 }

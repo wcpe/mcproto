@@ -745,19 +745,72 @@ func readEntryHolder(reg *Registry, rh *RegistryEntryHolder, r *wire.Reader, sc 
 }
 
 func readEntryHolderSet(reg *Registry, rs *RegistryEntryHolderSet, r *wire.Reader, sc *scope) (any, error) {
-	base := r.VarInt()
+	prefix := r.VarInt()
 	if r.Err() != nil {
 		return nil, r.Err()
 	}
-	if base != 0 {
-		return map[string]any{"id": base - 1}, nil
+	if prefix < 0 {
+		return nil, wire.ErrNegativeLength
 	}
-	n := r.VarInt()
-	ids := make([]any, 0, n)
+	if prefix == 0 {
+		name, err := Read(reg, rs.Base, r, sc)
+		if err != nil {
+			return nil, err
+		}
+		if s, ok := name.(string); !ok || s == "" {
+			return nil, fmt.Errorf("注册表集合标签名无效")
+		}
+		return map[string]any{"name": name}, nil
+	}
+	// 与单个注册表引用不同，这里的正前缀编码列表长度，不是某一项的编号。
+	n := prefix - 1
+	if int(n) > r.Remaining() {
+		return nil, wire.ErrBufferUnderflow
+	}
+	ids := make([]any, 0, min(int64(n), 1024))
 	for i := int32(0); i < n; i++ {
-		ids = append(ids, r.VarInt())
+		id := r.VarInt()
+		if r.Err() != nil {
+			return nil, r.Err()
+		}
+		if id < 0 {
+			return nil, fmt.Errorf("注册表集合编号无效")
+		}
+		ids = append(ids, id)
 	}
-	return map[string]any{"ids": ids}, r.Err()
+	return map[string]any{"ids": ids}, nil
+}
+
+func writeEntryHolderSet(reg *Registry, rs *RegistryEntryHolderSet, v any, w *wire.Writer, sc *scope) error {
+	set, ok := v.(map[string]any)
+	if !ok {
+		return fmt.Errorf("注册表集合格式无效")
+	}
+	name, tag := set["name"]
+	list, explicit := set["ids"]
+	if tag == explicit {
+		return fmt.Errorf("注册表集合需要标签名或编号列表")
+	}
+	if tag {
+		if s, ok := name.(string); !ok || s == "" {
+			return fmt.Errorf("注册表集合标签名无效")
+		}
+		w.VarInt(0)
+		return Write(reg, rs.Base, name, w, sc)
+	}
+	ids, ok := list.([]any)
+	if !ok || len(ids) >= 1<<31-1 {
+		return fmt.Errorf("注册表集合长度无效")
+	}
+	w.VarInt(int32(len(ids) + 1))
+	for _, raw := range ids {
+		id, ok := mapperInt64(raw)
+		if !ok || id < 0 || id > 1<<31-1 {
+			return fmt.Errorf("注册表集合编号无效")
+		}
+		w.VarInt(int32(id))
+	}
+	return nil
 }
 
 func toInt64(v any) int64 {
@@ -800,6 +853,8 @@ func Write(reg *Registry, ty Type, v any, w *wire.Writer, sc *scope) error {
 		return writeContainer(reg, t, v, w, sc)
 	case *Array:
 		return writeArray(reg, t, v, w, sc)
+	case *RegistryEntryHolderSet:
+		return writeEntryHolderSet(reg, t, v, w, sc)
 	case *Switch:
 		return writeSwitch(reg, t, v, w, sc)
 	case *Option:

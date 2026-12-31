@@ -67,9 +67,53 @@ func writeCompoundBody(w *wire.Writer, m map[string]any) {
 	w.Byte(TagEnd)
 }
 
+// Java writeUTF 的长度是修改版 UTF-8 的字节数。NUL 占两字节，
+// 补充平面字符按一对 UTF-16 代理项写成六字节。
+func javaStringLen(s string) int {
+	n := len(s)
+	for _, ch := range s {
+		switch {
+		case ch == 0:
+			n++
+		case ch > 0xffff:
+			n += 2
+		}
+	}
+	return n
+}
+
 func writeString(w *wire.Writer, s string) {
-	w.Uint16(uint16(len(s)))
-	w.Write([]byte(s))
+	n := javaStringLen(s)
+	w.Uint16(uint16(n))
+	if n == len(s) {
+		w.Write([]byte(s))
+		return
+	}
+	start := 0
+	for i, ch := range s {
+		if ch != 0 && ch <= 0xffff {
+			continue
+		}
+		w.Write([]byte(s[start:i]))
+		if ch == 0 {
+			w.Byte(0xc0)
+			w.Byte(0x80)
+			start = i + 1
+		} else {
+			hi, lo := utf16.EncodeRune(ch)
+			for _, unit := range [...]rune{hi, lo} {
+				w.Byte(0xe0 | byte(unit>>12))
+				w.Byte(0x80 | byte(unit>>6&63))
+				w.Byte(0x80 | byte(unit&63))
+			}
+			start = i + 4
+		}
+	}
+	w.Write([]byte(s[start:]))
+}
+
+func validTagString(s string) bool {
+	return len(s) <= 65535 && utf8.ValidString(s) && javaStringLen(s) <= 65535
 }
 
 func readString(r *wire.Reader) string {
@@ -197,6 +241,37 @@ func ReadTagged(r *wire.Reader, named bool) any {
 	return readPayload(r, tag, 0)
 }
 
+// 列表只带一个元素类型。物品标签来自调用方，必须在写入前检查整棵树，
+// 避免混合列表触发类型断言，或复合标签静默丢弃不支持的子项。
+func validTagTree(value any, depth int) bool {
+	if depth > 512 {
+		return false
+	}
+	switch v := value.(type) {
+	case map[string]any:
+		for key, child := range v {
+			if !validTagString(key) || !validTagTree(child, depth+1) {
+				return false
+			}
+		}
+	case []any:
+		var first byte
+		for i, child := range v {
+			tag, ok := tagOf(child)
+			if !ok || i > 0 && tag != first || !validTagTree(child, depth+1) {
+				return false
+			}
+			first = tag
+		}
+	case string:
+		return validTagString(v)
+	default:
+		_, ok := tagOf(v)
+		return ok
+	}
+	return true
+}
+
 // WriteTagged 写入带类型的根标签，空槽用单个结束标签。
 func WriteTagged(w *wire.Writer, v any, named bool) error {
 	if v == nil {
@@ -204,7 +279,7 @@ func WriteTagged(w *wire.Writer, v any, named bool) error {
 		return nil
 	}
 	tag, ok := tagOf(v)
-	if !ok {
+	if !ok || !validTagTree(v, 0) {
 		return ErrInvalidTag
 	}
 	w.Byte(tag)
