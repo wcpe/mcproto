@@ -15,12 +15,20 @@ type FabricNegotiationState struct {
 	announcement []byte
 	mu           sync.Mutex
 	peer         wire.ChannelSet
+	observation  HandshakeObservation
 }
 
 // NewFabricNegotiation 创建 Fabric 通道协商状态。
 func NewFabricNegotiation(profile SimProfile) *FabricNegotiationState {
 	// 画像可能被调用方复用或修改，不能共享其切片或其他连接的协商记录。
-	return &FabricNegotiationState{announcement: FabricConfigurationSync(profile.Channels)}
+	return &FabricNegotiationState{announcement: FabricConfigurationSync(profile.Channels), observation: HandshakeObservation{Loader: LoaderFabric, Phase: "configuration", Status: HandshakeSkipped, Reason: "Fabric 画像没有强制模组握手"}}
+}
+
+// Observation 返回 Fabric 的真实可观察结论。频道声明不等于模组握手成功。
+func (f *FabricNegotiationState) Observation() HandshakeObservation {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.observation
 }
 
 // InitialRegistration 仅编码本地声明，不改变对端状态。

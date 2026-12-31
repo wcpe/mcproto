@@ -2,6 +2,7 @@ package schema
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"strconv"
@@ -10,6 +11,51 @@ import (
 	"github.com/wcpe/mcproto/internal/nbt"
 	"github.com/wcpe/mcproto/internal/wire"
 )
+
+// ErrDecodeTruncated 表示输入在 schema 字段完成前结束。
+var ErrDecodeTruncated = errors.New("schema 数据被截断")
+
+// ErrDecodeTrailing 表示完整字段后仍有未消费的字节。
+var ErrDecodeTrailing = errors.New("schema 数据尾部存在多余字节")
+
+// Decode 使用公开的字节切片入口解码一个完整 schema 值。
+// 它不会返回部分成功值，适合外部模块处理结构化插件消息字段。
+func Decode(reg *Registry, ty Type, data []byte) (any, error) {
+	if reg == nil || ty == nil {
+		return nil, fmt.Errorf("schema 注册表或类型为空")
+	}
+	r := wire.NewReader(data)
+	value, err := Read(reg, ty, r, nil)
+	if err != nil {
+		if errors.Is(err, wire.ErrBufferUnderflow) || errors.Is(r.Err(), wire.ErrBufferUnderflow) {
+			return nil, ErrDecodeTruncated
+		}
+		return nil, err
+	}
+	if errors.Is(r.Err(), wire.ErrBufferUnderflow) {
+		return nil, ErrDecodeTruncated
+	}
+	if r.Err() != nil {
+		return nil, r.Err()
+	}
+	if r.Remaining() != 0 {
+		return nil, ErrDecodeTrailing
+	}
+	return value, nil
+}
+
+// Encode 使用公开的字节切片入口编码一个 schema 值。
+// 返回的字节独立于内部 writer 缓冲区，调用方可以安全保留或修改。
+func Encode(reg *Registry, ty Type, value any) ([]byte, error) {
+	if reg == nil || ty == nil {
+		return nil, fmt.Errorf("schema 注册表或类型为空")
+	}
+	w := wire.NewWriterCap(64)
+	if err := Write(reg, ty, value, w, nil); err != nil {
+		return nil, err
+	}
+	return append([]byte(nil), w.Bytes()...), nil
+}
 
 // Registry 类型注册表：一份 protocol.json 全部命名类型的解析结果。
 // 解释执行时按名字查表解析 Native 引用——查表在装载期一次性完成，

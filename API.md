@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | [version](version/) | 把协议号或游戏版本转换为协议数据 | `Resolve`、`NewRegistry`、`Registry.Load` |
 | [data](data/) | 读取内嵌协议定义和实体信息 | `Versions`、`GameVersion`、`Protos`。请将共享数据视为只读 |
-| [schema](schema/) | 查询状态与方向对应的包表，解释类型 | `LoadFile`、`Registry.PacketID`、`Registry.PacketName`、`Registry.LookupDir` |
+| [schema](schema/) | 查询状态与方向对应的包表，解释类型 | `LoadFile`、`Registry.PacketID`、`Registry.PacketName`、`Registry.LookupDir`、`Decode`、`Encode` |
 | [session](session/) | 建立传输、登录、配置、处理 play 帧和发送操作 | `Dial`、`PerformHandshakeAndLogin`、`TraverseConfiguration`、`NewVersionedConn` |
 | [modproto](modproto/) | 维护 Forge、Fabric 和 NeoForge 画像与协商状态 | `SimProfile.Validate`、`LoginHandler`、`PlayAnnounce` |
 | [testkit](testkit/) | 在本机测试握手和服务器收到的消息 | `MockServer.Listen`、`BoundAddr`、`OnConfigurationFrame`、`OnServerboundFrame`、`Close` |
@@ -17,6 +17,7 @@
 
 - [离线查包](README.md#五分钟上手)使用 `version.Resolve` 和 `Registry.Load`。查表时同时指定状态、方向和名称。`toServer` 是上行，`toClient` 是下行。
 - [本机会话示例](docs/session/README.md)演示登录、配置、play 发送和资源释放。长期连接需要调用方驱动读取与分派。入站自定义消息可通过 `VersionedConn.OnCustomPayload` 处理，出站使用 `SendCustomPayload`。
+- 结构化插件字段使用 `schema.Decode` 和 `schema.Encode` 处理公开 schema 类型，外部模块无需导入 `internal/wire`。
 - [原版操作](session/vanilla.go)和[常用动作](session/actions.go)提供协议封装。业务状态、动作调度与重试由调用方负责。
 - [移动与位置校正](docs/session/movement.md)使用 `VersionedConn.SendMovement` 上报姿态。接管 `OnCorrection` 后用 `PositionCorrection.Resolve` 和 `ConfirmPosition` 依次处理每个传送编号。768 起可以通过 `OnRotation` 和 `RotationCorrection.Resolve` 单独更新视角。
 - [登录、重生与切服](docs/session/lifecycle.md)使用 `Conn.PendingWorldChange()` 查询游戏阶段尚未配对位置校正的世界包。在 `OnCorrection` 或 `OnTeleport` 中读取 `session.WorldChangeNone`、`session.WorldChangeLogin` 或 `session.WorldChangeRespawn`。信号由 `VersionedConn.HandleFrame` 更新，不代表服务端已接受移动。
