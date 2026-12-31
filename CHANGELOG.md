@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- 新增[实体事件与交互](docs/session/entities.md)的严格解码入口，区分相对移动、传送、绝对同步、批量实体移除和玩家列表更新。按协议读取元数据与伤害来源，未知序列化类型可用 `ErrUnknownEntityMetadataType` 识别。交互请求会拒绝无效手位、非有限命中点和错配的协议表。
+
 - 增加[方块变化与挖掘确认](docs/session/block-events.md)的严格解码入口，覆盖单块、批量状态更新和服务端 sequence 确认，并补充 763、767、770、774 的独立字节回归。
 
 - 新增 [`Conn.PendingWorldChange`](docs/session/lifecycle.md)，区分游戏阶段进入世界、重生之后的首个位置校正与普通传送。已通过会话入口登录的连接会拒绝错误阶段的游戏分派、动作和客户端设置。重配置时暂停游戏操作，按新阶段重建状态，详见[迁移与兼容边界](docs/session/lifecycle.md#代理与兼容边界)。

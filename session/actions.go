@@ -1,9 +1,14 @@
 package session
 
-import "time"
+import (
+	"fmt"
+	"time"
+
+	"github.com/wcpe/mcproto/internal/wire"
+)
 
 // 原版内容操作语义层：挖掘、实体交互、聊天命令等高频动作原语。
-// 全部走 schema 驱动版本无关编码，版本字段差异由数据层吸收。
+// 各版本的包号由 schema 提供。
 // 离线模式服务器接受空签名聊天；在线模式签名流程属正版验证挂点范围。
 
 // Chat 发送聊天消息（离线服空签名形态）。
@@ -31,36 +36,56 @@ func (v *VersionedConn) Command(cmd string) error {
 	})
 }
 
-// Attack 攻击实体。
+// Attack 发送攻击请求。成功入队不代表目标受到伤害。
 func (v *VersionedConn) Attack(entityID int32, sneaking bool) error {
-	return v.SendPlay("use_entity", map[string]any{
-		"target":   int64(entityID),
-		"mouse":    int64(1),
-		"sneaking": sneaking,
-	})
+	return v.sendInteraction(entityID, attackEntity, 0, [3]float32{}, sneaking)
 }
 
 // Interact 交互实体（hand 0=主手 1=副手）。
 func (v *VersionedConn) Interact(entityID int32, hand int32, sneaking bool) error {
-	return v.SendPlay("use_entity", map[string]any{
-		"target":   int64(entityID),
-		"mouse":    int64(0),
-		"hand":     int64(hand),
-		"sneaking": sneaking,
-	})
+	return v.sendInteraction(entityID, interactEntity, hand, [3]float32{}, sneaking)
 }
 
-// InteractAt 带命中点交互实体。
+// InteractAt 发送相对于目标实体的命中点和交互所用的手。
 func (v *VersionedConn) InteractAt(entityID int32, x, y, z float32, hand int32, sneaking bool) error {
-	return v.SendPlay("use_entity", map[string]any{
-		"target":   int64(entityID),
-		"mouse":    int64(2),
-		"x":        x,
-		"y":        y,
-		"z":        z,
-		"hand":     int64(hand),
-		"sneaking": sneaking,
-	})
+	return v.sendInteraction(entityID, interactEntityAt, hand, [3]float32{x, y, z}, sneaking)
+}
+
+const (
+	interactEntity   int32 = 0
+	attackEntity     int32 = 1
+	interactEntityAt int32 = 2
+)
+
+// 763..774 的 use_entity 共享三种布局。攻击不带手，定点交互先写命中点再写手。
+func (v *VersionedConn) sendInteraction(target, action, hand int32, point [3]float32, sneaking bool) error {
+	if !payloadRegistry(v.Reg, v.Protocol) {
+		return &PayloadError{v.Protocol, StatePlay, ErrPayloadProtocol}
+	}
+	if hand != 0 && hand != 1 {
+		return fmt.Errorf("实体交互只能使用主手或副手")
+	}
+	id, ok := v.Reg.PacketID("play", "toServer", "use_entity")
+	if !ok {
+		return fmt.Errorf("协议 %d 缺少实体交互包", v.Protocol)
+	}
+	w := wire.NewWriterCap(25)
+	w.VarInt(id)
+	w.VarInt(target)
+	w.VarInt(action)
+	if action == interactEntityAt {
+		for _, n := range point {
+			if !validEntityFloat(n) {
+				return fmt.Errorf("实体交互命中点必须为有限值")
+			}
+			w.Float32(n)
+		}
+	}
+	if action != attackEntity {
+		w.VarInt(hand)
+	}
+	w.Bool(sneaking)
+	return v.sendAt(v.Protocol, StatePlay, w.Bytes())
 }
 
 // DigStatus 挖掘状态机原语。
