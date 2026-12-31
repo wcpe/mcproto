@@ -1,5 +1,7 @@
 package modproto
 
+import "sync"
+
 // NeoForge（1.20.2+）与 Fabric 的画像通道集。
 // NeoForge 登录协商迁移到 configuration/login payload 机制，
 // 通道前缀 neoforge:；Fabric 无强制握手——服务器只按宣告通道判断装载。
@@ -49,12 +51,29 @@ func FabricConfigurationSync(channels []string) []byte {
 
 // NeoForgeNegotiationState NeoForge configuration 协商状态（1.20.2+）。
 type NeoForgeNegotiationState struct {
-	negotiator *NeoForgeNegotiator
+	negotiator  *NeoForgeNegotiator
+	mu          sync.Mutex
+	observation HandshakeObservation
 }
 
 // NewNeoForgeNegotiation 建协商状态。
 func NewNeoForgeNegotiation(profile SimProfile) *NeoForgeNegotiationState {
-	return &NeoForgeNegotiationState{negotiator: NewNeoForgeNegotiator(profile)}
+	return &NeoForgeNegotiationState{negotiator: NewNeoForgeNegotiator(profile), observation: notAttempted(LoaderNeoForge, "configuration")}
+}
+
+// Observation 返回 NeoForge configuration 协商的当前结果。
+func (n *NeoForgeNegotiationState) Observation() HandshakeObservation {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.observation
+}
+
+// MarkFailed 记录真实协商失败。
+func (n *NeoForgeNegotiationState) MarkFailed(reason string) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.observation.Status = HandshakeFailed
+	n.observation.Reason = reason
 }
 
 // HandleConfigPayload configuration 阶段 custom_payload 处理。
@@ -73,5 +92,19 @@ func (n *NeoForgeNegotiationState) HandleConfigPayloads(channel string, data []b
 	if n == nil || n.negotiator == nil {
 		return nil
 	}
-	return n.negotiator.HandlePayload(channel, data)
+	n.mu.Lock()
+	if !n.observation.isTerminal() {
+		n.observation.Status = HandshakeInProgress
+	}
+	n.mu.Unlock()
+	responses := n.negotiator.HandlePayload(channel, data)
+	if channel == NeoForgeNetwork || channel == "neoforge:frozen_registry_sync_completed" {
+		n.mu.Lock()
+		if n.observation.Status != HandshakeFailed {
+			n.observation.Status = HandshakeCompleted
+			n.observation.Reason = ""
+		}
+		n.mu.Unlock()
+	}
+	return responses
 }

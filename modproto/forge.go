@@ -2,6 +2,7 @@ package modproto
 
 import (
 	"fmt"
+	"sync"
 
 	"github.com/wcpe/mcproto/internal/wire"
 )
@@ -140,12 +141,39 @@ const (
 // S2CModList(1)→C2SModListReply(2)；S2CRegistry(3)/S2CConfigData(4)→C2SAcknowledge(99)；
 // S2CModData(5) 无应答；其余服务器单向信息不回。
 type ForgeHandshakeState struct {
-	profile SimProfile
+	profile     SimProfile
+	mu          sync.Mutex
+	observation HandshakeObservation
 }
 
 // NewForgeHandshake 建状态机。
 func NewForgeHandshake(profile SimProfile) *ForgeHandshakeState {
-	return &ForgeHandshakeState{profile: profile}
+	return &ForgeHandshakeState{profile: profile, observation: notAttempted(LoaderForge, "login")}
+}
+
+// Observation 返回 Forge 登录握手的当前结果。
+func (s *ForgeHandshakeState) Observation() HandshakeObservation {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.observation
+}
+
+// MarkCompleted 由调用方在收到服务端确认握手完成的阶段信号后调用。
+func (s *ForgeHandshakeState) MarkCompleted() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.observation.Status != HandshakeFailed {
+		s.observation.Status = HandshakeCompleted
+		s.observation.Reason = ""
+	}
+}
+
+// MarkFailed 记录真实握手失败。
+func (s *ForgeHandshakeState) MarkFailed(reason string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.observation.Status = HandshakeFailed
+	s.observation.Reason = reason
 }
 
 // HandleLoginWrapper 处理一条登录包裹，返回应答消息体与是否需要回包。
@@ -154,7 +182,13 @@ func (s *ForgeHandshakeState) HandleLoginWrapper(w ForgeWrapper) (responseBody [
 	if w.Channel != ForgeHandshakeChannel {
 		return nil, false
 	}
+	s.mu.Lock()
+	if !s.observation.isTerminal() {
+		s.observation.Status = HandshakeInProgress
+	}
+	s.mu.Unlock()
 	if len(w.Body) < 1 {
+		s.MarkFailed("空的 Forge 握手消息")
 		return nil, false
 	}
 	r := wire.NewReader(w.Body)

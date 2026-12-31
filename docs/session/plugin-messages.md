@@ -18,6 +18,31 @@ sidebar_position: 3
 | configuration | `custom_payload`，1,048,576 字节 | `custom_payload`，32,767 字节 | 764 起可用。没有通用关联编号。`OnStart` 可主动发送，`OnPayload` 返回 `true` 会在同一频道应答，返回 `false` 仅结束本次处理 |
 | play | `custom_payload`，1,048,576 字节 | `custom_payload`，32,767 字节 | 没有通用关联编号或自动应答。`OnCustomPayload` 的返回值只指示是否已消费。当前轮次可用 `SendCustomPayload` 发送 |
 
+## 结构化插件字段
+
+插件频道的业务字段由上层约定。协议库提供公开 `schema.Decode` 和 `schema.Encode`，复用已有的协议类型解释器，外部 Go 模块无需导入 `internal/wire`。
+
+```go
+reg, err := version.NewRegistry().Load(767)
+if err != nil {
+    return err
+}
+ty, ok := reg.PacketType("play", "toServer", "custom_payload")
+if !ok {
+    return errors.New("missing schema type")
+}
+body, err := schema.Encode(reg, ty, map[string]any{
+    "channel": "demo:request",
+    "data":    []byte{1, 2, 3},
+})
+if err != nil {
+    return err
+}
+value, err := schema.Decode(reg, ty, body)
+```
+
+`Decode` 要求完整消费输入，截断数据返回 `schema.ErrDecodeTruncated`，尾部多余字节返回 `schema.ErrDecodeTrailing`。它不会交付部分成功值。频道关联编号、请求响应匹配和业务字段校验仍由调用方协议约定负责。
+
 频道使用显式 `namespace:path`，两部分均非空，允许小写英文字母、数字、点、下划线和连字符，路径另允许斜杠。频道最多 32,767 个 ASCII 字符。未知业务频道的数据按原字节传递。回调如需在下一次读取后保留数据，应先复制。库不会自动识别插件的业务字段或判定服务端效果。
 
 ### 登录
