@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- 增加[窗口与物品槽位](docs/session/containers.md)的严格解码、宽窗口编号和点击请求核对。区分全量、单槽、光标与玩家背包更新，保留旧版槽位和组件差异。修正工具组件中注册表集合的标签和列表编码。原有 `WindowClick` 与 `CloseWindow` 保持签名，异常请求或缺少必需组件哈希时会返回错误。
+
 - 新增[实体事件与交互](docs/session/entities.md)的严格解码入口，区分相对移动、传送、绝对同步、批量实体移除和玩家列表更新。按协议读取元数据与伤害来源，未知序列化类型可用 `ErrUnknownEntityMetadataType` 识别。交互请求会拒绝无效手位、非有限命中点和错配的协议表。
 
 - 增加[方块变化与挖掘确认](docs/session/block-events.md)的严格解码入口，覆盖单块、批量状态更新和服务端 sequence 确认，并补充 763、767、770、774 的独立字节回归。

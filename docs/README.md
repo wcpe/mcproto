@@ -14,6 +14,7 @@ sidebar_position: 2
 | 运行回环登录、配置和自定义消息 | [本机会话示例](session/README.md) · [加载器画像](session/README.md#加载器画像) |
 | 核对方块变化、挖掘和放置请求 | [方块变化与挖掘确认](session/block-events.md) |
 | 核对实体生成、传送、批量移除和交互反馈 | [实体事件与交互](session/entities.md) |
+| 核对容器点击、光标回写与窗口重同步 | [窗口与物品槽位](session/containers.md) |
 | 区分登录、进入世界、重生和普通传送 | [连接阶段与重配置](session/lifecycle.md) |
 | 上报移动、解析相对视角和确认连续传送 | [移动与位置校正](session/movement.md) |
 | 读取聊天、系统消息和动作栏 | [下行消息与文本组件](session/messages.md) |
