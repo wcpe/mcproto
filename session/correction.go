@@ -55,9 +55,56 @@ type PositionCorrection struct {
 	Flags uint32
 }
 
+// RotationCorrection 是仅含视角的 player_rotation 校正，没有传送编号。
+// 768..772 下发绝对角度，773 起两个角度可以分别采用相对值。
+type RotationCorrection struct {
+	Yaw, Pitch                 float32
+	RelativeYaw, RelativePitch bool
+}
+
+// Resolve 只更新视角，保留当前坐标与速度。与 768 起的位置校正一样，俯仰限制在正负 90 度。
+func (c RotationCorrection) Resolve(previous PlayerPose) PlayerPose {
+	previous.Yaw, previous.Pitch = c.angles(previous, true)
+	return previous
+}
+
+func (c RotationCorrection) angles(previous PlayerPose, clampPitch bool) (float32, float32) {
+	if c.RelativeYaw {
+		c.Yaw += previous.Yaw
+	}
+	if c.RelativePitch {
+		c.Pitch += previous.Pitch
+	}
+	if clampPitch {
+		c.Pitch = clampF32(c.Pitch, -90, 90)
+	}
+	return c.Yaw, c.Pitch
+}
+
+// 单独的视角包不与世界切换配对，也不能走位置确认路径。
+func (v *VersionedConn) handleRotation(r *wire.Reader) error {
+	c := RotationCorrection{Yaw: r.Float32()}
+	if v.Protocol >= 773 {
+		c.RelativeYaw = r.Bool()
+	}
+	c.Pitch = r.Float32()
+	if v.Protocol >= 773 {
+		c.RelativePitch = r.Bool()
+	}
+	if r.Err() != nil || r.Remaining() != 0 || !validAngles(c.Yaw, c.Pitch) {
+		return fmt.Errorf("视角校正字段无效或长度不符")
+	}
+	return v.OnRotation(c)
+}
+
 func correctionFromFields(m map[string]any) PositionCorrection {
+	flags, _ := numericMask(m["flags"])
+	// 763..765 把同一个八位掩码描述为 i8，不能把最高位扩展到高 24 位。
+	if b, ok := m["flags"].(int8); ok {
+		flags = uint64(uint8(b))
+	}
 	return PositionCorrection{
-		ID: int32(teleportIDOf(m)), Flags: uint32(int64(toF64(m["flags"]))),
+		ID: int32(teleportIDOf(m)), Flags: uint32(flags),
 		PlayerPose: PlayerPose{
 			X: toF64(m["x"]), Y: toF64(m["y"]), Z: toF64(m["z"]),
 			Yaw: float32(toF64(m["yaw"])), Pitch: float32(toF64(m["pitch"])),
@@ -78,15 +125,8 @@ func (c PositionCorrection) Resolve(previous PlayerPose, protocol int32) PlayerP
 	if c.Flags&4 != 0 {
 		p.Z += previous.Z
 	}
-	if c.Flags&8 != 0 {
-		p.Yaw += previous.Yaw
-	}
-	if c.Flags&16 != 0 {
-		p.Pitch += previous.Pitch
-	}
-	if protocol >= 768 {
-		p.Pitch = clampF32(p.Pitch, -90, 90)
-	}
+	rotation := RotationCorrection{Yaw: p.Yaw, Pitch: p.Pitch, RelativeYaw: c.Flags&8 != 0, RelativePitch: c.Flags&16 != 0}
+	p.Yaw, p.Pitch = rotation.angles(previous, protocol >= 768)
 	rel := c.Flags >> 5
 	if protocol < 768 {
 		rel = c.Flags & 7
@@ -113,16 +153,50 @@ func (c PositionCorrection) Resolve(previous PlayerPose, protocol int32) PlayerP
 	return p
 }
 
-// ConfirmPosition 按原版顺序确认传送，再回报绝对坐标和视角。回报时落地位为假。
+func finite(v float64) bool {
+	return v >= -math.MaxFloat64 && v <= math.MaxFloat64
+}
+
+func validAngles(yaw, pitch float32) bool {
+	return finite(float64(yaw)) && finite(float64(pitch))
+}
+
+func (p PlayerPose) validPosition() bool {
+	return finite(p.X) && finite(p.Y) && finite(p.Z)
+}
+
+// ConfirmPosition 将传送确认和绝对姿态回报按顺序一起入队。回报时落地位为假。
 func (v *VersionedConn) ConfirmPosition(id int32, p PlayerPose) error {
-	if err := v.SendPlay("teleport_confirm", map[string]any{"teleportId": int64(id)}); err != nil {
-		return err
+	return v.sendMovement(p, true, true, false, false, &id)
+}
+
+func (v *VersionedConn) sendTeleportConfirm(id int32, movement []byte) error {
+	if !payloadRegistry(v.Reg, v.Protocol) {
+		return &PayloadError{v.Protocol, StatePlay, ErrPayloadProtocol}
 	}
-	return v.SendMovement(p, true, true, false, false)
+	packet, ok := v.Reg.PacketID("play", "toServer", "teleport_confirm")
+	if !ok {
+		return fmt.Errorf("协议 %d 缺少传送确认包", v.Protocol)
+	}
+	w := wire.NewWriterCap(10)
+	w.VarInt(packet)
+	w.VarInt(id)
+	return v.sendPairAt(v.Protocol, StatePlay, w.Bytes(), movement)
 }
 
 // SendMovement 按实际变化选择移动、转头或仅落地包。768 起第二位记录水平碰撞。
 func (v *VersionedConn) SendMovement(p PlayerPose, position, look, ground, collision bool) error {
+	return v.sendMovement(p, position, look, ground, collision, nil)
+}
+
+// 零也是有效的传送编号，仅用 nil 区分普通移动。先完成姿态检查再排入确认。
+func (v *VersionedConn) sendMovement(p PlayerPose, position, look, ground, collision bool, teleportID *int32) error {
+	if !payloadRegistry(v.Reg, v.Protocol) {
+		return &PayloadError{v.Protocol, StatePlay, ErrPayloadProtocol}
+	}
+	if position && !p.validPosition() || look && !validAngles(p.Yaw, p.Pitch) {
+		return fmt.Errorf("上报的坐标或视角必须为有限值")
+	}
 	name := "flying"
 	switch {
 	case position && look:
@@ -155,6 +229,9 @@ func (v *VersionedConn) SendMovement(p PlayerPose, position, look, ground, colli
 		flags |= 2
 	}
 	w.Byte(flags)
+	if teleportID != nil {
+		return v.sendTeleportConfirm(*teleportID, w.Bytes())
+	}
 	return v.sendAt(v.Protocol, StatePlay, w.Bytes())
 }
 

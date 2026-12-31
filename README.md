@@ -54,6 +54,7 @@ func main() {
 | --- | --- |
 | 选择协议 | [版本表](docs/protocol/new-version-onboarding.md#版本对照)覆盖 763 至 774 共 12 个协议号。`version.Resolve` 支持精确游戏版本和协议号 |
 | 登录和收发数据 | `session` 负责帧、压缩、登录和会话，支持离线模式以及通过在线认证回调完成 session join 和加密登录 |
+| 同步坐标和视角 | [移动与位置校正](docs/session/movement.md)说明相对标志、连续传送确认和地面状态上报 |
 | 处理配置阶段 | 763 登录后直接进入 play，764（1.20.2）起进入 configuration，766 起支持已知数据包选择 |
 | 对接加载器与插件 | `modproto` 提供 Forge FML3、NeoForge 配置协商和 Fabric 通道管理。`session` 负责传输 `custom_payload` |
 | 实现协议工具 | `schema` 解释协议数据，`genproto` 提供静态生成的编解码器，[testkit](testkit/) 提供可编程的测试对端 |

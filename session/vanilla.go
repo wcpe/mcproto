@@ -19,7 +19,7 @@ func (v *VersionedConn) SendPlayIfSupported(name string, values map[string]any) 
 // ConfirmTeleport 确认服务端传送（原版收到 position/position_look 后必回）。
 // 必须使用服务端下发的 teleportId；伪造 id 会被原版服务器按非法移动断开。
 func (v *VersionedConn) ConfirmTeleport(id int32) error {
-	return v.SendPlay("teleport_confirm", map[string]any{"teleportId": int64(id)})
+	return v.sendTeleportConfirm(id, nil)
 }
 
 // KeepAlive 应答服务端保活；Run 循环已自动处理，此方法供自定义读循环使用。
@@ -381,23 +381,23 @@ func (v *VersionedConn) UpdateJigsawBlock(
 
 // StructureBlockUpdate 是结构方块编辑参数。
 type StructureBlockUpdate struct {
-	X, Y, Z                    int32
-	Action, Mode               int32
-	Name                       string
-	OffsetX, OffsetY, OffsetZ  int8
-	SizeX, SizeY, SizeZ        int8
-	Mirror, Rotation           int32
-	Metadata                   string
-	Integrity                  float32
-	Seed                       int32
-	Flags                      uint8
+	X, Y, Z                   int32
+	Action, Mode              int32
+	Name                      string
+	OffsetX, OffsetY, OffsetZ int8
+	SizeX, SizeY, SizeZ       int8
+	Mirror, Rotation          int32
+	Metadata                  string
+	Integrity                 float32
+	Seed                      int32
+	Flags                     uint8
 }
 
 // UpdateStructureBlock 提交结构方块编辑。
 func (v *VersionedConn) UpdateStructureBlock(u StructureBlockUpdate) error {
 	return v.SendPlay("update_structure_block", map[string]any{
 		"location": PosValue(u.X, u.Y, u.Z), "action": int64(u.Action), "mode": int64(u.Mode),
-		"name": u.Name,
+		"name":     u.Name,
 		"offset_x": u.OffsetX, "offset_y": u.OffsetY, "offset_z": u.OffsetZ,
 		"size_x": u.SizeX, "size_y": u.SizeY, "size_z": u.SizeZ,
 		"mirror": int64(u.Mirror), "rotation": int64(u.Rotation),

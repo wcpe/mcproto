@@ -18,6 +18,7 @@
 - [离线查包](README.md#五分钟上手)使用 `version.Resolve` 和 `Registry.Load`。查表时同时指定状态、方向和名称。`toServer` 是上行，`toClient` 是下行。
 - [本机会话示例](docs/session/README.md)演示登录、配置、play 发送和资源释放。长期连接需要调用方驱动读取与分派。入站自定义消息可通过 `VersionedConn.OnCustomPayload` 处理，出站使用 `SendCustomPayload`。
 - [原版操作](session/vanilla.go)和[常用动作](session/actions.go)提供协议封装。业务状态、动作调度与重试由调用方负责。
+- [移动与位置校正](docs/session/movement.md)使用 `VersionedConn.SendMovement` 上报姿态。接管 `OnCorrection` 后用 `PositionCorrection.Resolve` 和 `ConfirmPosition` 依次处理每个传送编号。768 起可以通过 `OnRotation` 和 `RotationCorrection.Resolve` 单独更新视角。
 - [登录、重生与切服](docs/session/lifecycle.md)使用 `Conn.PendingWorldChange()` 查询游戏阶段尚未配对位置校正的世界包。在 `OnCorrection` 或 `OnTeleport` 中读取 `session.WorldChangeNone`、`session.WorldChangeLogin` 或 `session.WorldChangeRespawn`。信号由 `VersionedConn.HandleFrame` 更新，不代表服务端已接受移动。
 - [方块变化与挖掘确认](docs/session/block-events.md)使用 `VersionedConn.DecodeBlockEvent` 解码单块、批量变化和服务端 sequence 确认。`Dig`、`PlaceBlock` 与 `UseItem` 的写入只表示协议请求已发送。
 - [下行消息](docs/session/messages.md)使用 `VersionedConn.DecodeMessage(name, body, includeComponent)`。传入去掉包号的 play 包体，返回 `(session.Message, bool, error)`。普通聊天、系统消息和动作栏分别对应 `MessageChat`、`MessageSystem` 和 `MessageActionBar`。
