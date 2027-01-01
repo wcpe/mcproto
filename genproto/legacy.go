@@ -28,10 +28,6 @@ func ReadLegacyNBT(r *wire.Reader) map[string]any {
 
 // WriteLegacyNBT 把不能编码的标签报告给帧的构造方。
 func WriteLegacyNBT(w *wire.Writer, tag map[string]any) {
-	if tag == nil {
-		w.Int16(-1)
-		return
-	}
 	if err := nbt.WriteCompressed(w, tag); err != nil {
 		w.Fail(err)
 	}

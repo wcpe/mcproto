@@ -53,4 +53,4 @@
 
 `genproto.Lookup` 按协议号、方向和包名选择静态表。使用返回值的 `New` 创建匹配的结构，再交给对应版本的编解码器。不要跨协议复用同名结构。类型不匹配、数组计数越界或旧版纵坐标不能表示时，`VersionedConn.SendPlayTyped` 返回错误，不发送部分包体。
 
-协议 4 和 5 的旧版槽位、分轴坐标及压缩方块实体使用 `LegacySlot`、`LegacyPosition` 和复合标签。原有带 `any` 字段的占位结构保持可用。新增的强类型布局使用 `Static` 后缀，例如 `p4.S2CSetSlotStatic`。旧版空槽的编号是 -1，空压缩标签与空复合对象含义不同。
+协议 4 和 5 的旧版槽位、分轴坐标及压缩方块实体使用 `LegacySlot`、`LegacyPosition` 和复合标签。原有带 `any` 字段的占位结构保持可用。新增的强类型布局使用 `Static` 后缀，例如 `p4.S2CSetSlotStatic`。旧版空槽的编号是 -1。压缩 NBT 的 `nil` 和类型为 `map[string]any` 的 nil 值均表示缺失标签，编码为短整数 -1。非 nil 空 map 仍编码为带 gzip 的空复合根。

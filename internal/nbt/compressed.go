@@ -69,12 +69,14 @@ func ReadCompressed(r *wire.Reader) any {
 
 // WriteCompressed 写入旧版 Slot 使用的 short 长度前缀 gzip NBT。
 func WriteCompressed(w *wire.Writer, value any) error {
-	if value == nil {
+	// 接口内的 nil map 和无类型 nil 都表示缺失标签。非 nil 空 map 仍是复合根。
+	tag, ok := value.(map[string]any)
+	if value != nil && !ok {
+		return ErrInvalidTag
+	}
+	if tag == nil {
 		w.Int16(-1)
 		return nil
-	}
-	if _, ok := value.(map[string]any); !ok {
-		return ErrInvalidTag
 	}
 	plain := wire.NewWriterCap(128)
 	if err := WriteTagged(plain, value, true); err != nil {

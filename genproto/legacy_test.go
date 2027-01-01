@@ -149,3 +149,35 @@ func TestTypedSendRejectsMismatchedPacketBeforeQueueing(t *testing.T) {
 		t.Fatalf("包类型错误未传回调用方 %v", err)
 	}
 }
+
+func TestCompressedNBTAbsentAndEmpty(t *testing.T) {
+	var absent map[string]any
+	for _, p := range []int32{4, 5} {
+		reg, err := version.NewRegistry().Load(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tag := range []map[string]any{absent, {}} {
+			body, err := schema.Encode(reg, schema.Native("compressedNbt"), tag)
+			if err != nil {
+				t.Fatal(err)
+			}
+			w := wire.NewWriter()
+			genproto.WriteLegacyNBT(w, tag)
+			if w.Err() != nil || !bytes.Equal(w.Bytes(), body) {
+				t.Errorf("%d 静态与解释器对空标签的处理不同", p)
+			}
+			if tag == nil {
+				if !bytes.Equal(body, []byte{0xff, 0xff}) {
+					t.Errorf("%d 缺失标签必须使用短整数 -1", p)
+				}
+			} else {
+				decoded, err := schema.Decode(reg, schema.Native("compressedNbt"), body)
+				m, ok := decoded.(map[string]any)
+				if err != nil || !ok || m == nil || len(m) != 0 {
+					t.Errorf("%d 空复合标签必须保留", p)
+				}
+			}
+		}
+	}
+}
