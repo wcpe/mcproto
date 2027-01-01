@@ -393,6 +393,11 @@ func resolveBitflags(reg *Registry, ty Type) *Bitflags {
 		case *Bitflags:
 			return t
 		case Native:
+			// 原生标量由 readNative 和 writeNative 直接处理，不会解析到命名位集。
+			switch t {
+			case "bool", "i8", "u8", "i16", "u16", "i32", "u32", "i64", "u64", "f32", "f64", "varint", "varlong", "varmint", "string", "pstring", "UUID":
+				return nil
+			}
 			next, ok := reg.Lookup(string(t))
 			if !ok {
 				return nil
@@ -932,11 +937,9 @@ func writeTopBitArray(reg *Registry, ta *TopBitSetTerminatedArray, v any, w *wir
 			slot |= 128
 		}
 		w.Byte(byte(slot))
-		child := &scope{values: item, parent: sc}
-		for _, field := range c.Fields[1:] {
-			if err := Write(reg, field.Type, item[field.Name], w, child); err != nil {
-				return err
-			}
+		body := Container{Fields: c.Fields[1:]}
+		if err := writeContainer(reg, &body, item, w, sc); err != nil {
+			return err
 		}
 	}
 	return nil

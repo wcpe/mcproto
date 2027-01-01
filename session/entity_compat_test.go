@@ -90,3 +90,40 @@ func TestEntitySteps26(t *testing.T) {
 		}
 	}
 }
+
+func TestRelativeStepLayoutsAndBounds(t *testing.T) {
+	for _, p := range []int32{777, 778, 779} {
+		v, _ := wirePair(t, p)
+		for _, tc := range []struct {
+			flags   byte
+			stepped bool
+		}{{1, false}, {3, true}} {
+			body := []byte{42, tc.flags}
+			if tc.stepped {
+				if p >= 778 {
+					body = append(body, 1)
+				}
+				body = append(body, 0xac, 2)
+			}
+			body = append(body, 0x10, 0, 0xf0, 0, 0, 0, 64, 32)
+			e, ok, err := v.DecodeEntityEvent("entity_move_look", body)
+			x, y, z := e.DeltaBlocks()
+			if err != nil || !ok || e.EntityID != 42 || x != 1 || y != -1 || z != 0 || !e.OnGround || e.Yaw != 90 || e.Pitch != 45 || e.StartImmediately != (tc.stepped && p >= 778) {
+				t.Fatalf("协议 %d 位置视角错误 %v %v", p, e, err)
+			}
+			if tc.stepped && (len(e.RelativeSteps) != 1 || e.RelativeSteps[0].Ticks != 300) {
+				t.Fatal("插值时长错误")
+			}
+			for i := 0; i < len(body); i++ {
+				if _, _, err := v.DecodeEntityEvent("entity_move_look", body[:i]); err == nil {
+					t.Fatalf("接受截断输入 %d/%d", p, i)
+				}
+			}
+		}
+		for _, bad := range [][]byte{{1, 255, 255, 255, 255, 7}, {1, 255, 255, 255, 255, 15}, {1, 3, 128}} {
+			if _, _, err := v.DecodeEntityEvent("rel_entity_move", bad); err == nil {
+				t.Fatalf("错误步数未拒绝 %d", p)
+			}
+		}
+	}
+}

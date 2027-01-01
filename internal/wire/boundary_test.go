@@ -48,3 +48,31 @@ func TestRejectOverflowInFinalByte(t *testing.T) {
 		t.Fatalf("接受超宽 VarLong %v", err)
 	}
 }
+
+func TestVarIntShortAndLongBoundaries(t *testing.T) {
+	for _, tc := range []struct {
+		n       int32
+		encoded []byte
+	}{
+		{0, []byte{0}}, {127, []byte{127}}, {128, []byte{128, 1}},
+		{16383, []byte{255, 127}}, {16384, []byte{128, 128, 1}},
+		{-1, []byte{255, 255, 255, 255, 15}}, {-2147483648, []byte{128, 128, 128, 128, 8}},
+	} {
+		w := NewWriter()
+		w.VarInt(tc.n)
+		if !bytes.Equal(w.Bytes(), tc.encoded) {
+			t.Errorf("编码 %d 得到 %x", tc.n, w.Bytes())
+		}
+		r := NewReader(append(bytes.Clone(tc.encoded), 42))
+		if r.VarInt() != tc.n || r.Byte() != 42 || r.Err() != nil {
+			t.Errorf("解码或偏移错误 %d", tc.n)
+		}
+		for i := 0; i < len(tc.encoded); i++ {
+			r := NewReader(tc.encoded[:i])
+			r.VarInt()
+			if !errors.Is(r.Err(), ErrBufferUnderflow) || r.Offset() != 0 {
+				t.Fatalf("截断后仍消费字节 %d/%d", tc.n, i)
+			}
+		}
+	}
+}

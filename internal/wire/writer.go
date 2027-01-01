@@ -76,7 +76,16 @@ func (r *Writer) Float64(v float64) {
 	r.Int64(int64(math.Float64bits(v)))
 }
 
-func (r *Writer) VarInt(v int32) { r.buf = AppendVarInt(r.buf, v) }
+func (r *Writer) VarInt(v int32) {
+	switch {
+	case uint32(v) < 128:
+		r.buf = append(r.buf, byte(v))
+	case uint32(v) < 1<<14:
+		r.buf = append(r.buf, byte(v)|128, byte(v>>7))
+	default:
+		r.buf = AppendVarInt(r.buf, v)
+	}
+}
 
 func (r *Writer) VarLong(v int64) { r.buf = AppendVarLong(r.buf, v) }
 

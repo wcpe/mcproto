@@ -69,11 +69,16 @@ func (r *Reader) PeekByte() byte {
 func (r *Reader) Bool() bool { return r.Byte() != 0 }
 
 func (r *Reader) Int16() int16 {
-	b := r.take(2)
-	if b == nil {
+	if r.err != nil {
 		return 0
 	}
-	return int16(binary.BigEndian.Uint16(b))
+	if r.Remaining() < 2 {
+		r.err = ErrBufferUnderflow
+		return 0
+	}
+	v := binary.BigEndian.Uint16(r.buf[r.off:])
+	r.off += 2
+	return int16(v)
 }
 
 func (r *Reader) Uint16() uint16 {
@@ -112,7 +117,19 @@ func (r *Reader) VarInt() int32 {
 	if r.err != nil {
 		return 0
 	}
-	v, n, err := ReadVarInt(r.buf[r.off:])
+	// 实体编号大多只占一到两个字节。长编码仍走统一的溢出与截断检查。
+	buf := r.buf[r.off:]
+	if len(buf) > 0 {
+		if buf[0] < 128 {
+			r.off++
+			return int32(buf[0])
+		}
+		if len(buf) > 1 && buf[1] < 128 {
+			r.off += 2
+			return int32(buf[0]&127) | int32(buf[1])<<7
+		}
+	}
+	v, n, err := ReadVarInt(buf)
 	if err != nil {
 		r.err = err
 		return 0
