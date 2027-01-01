@@ -49,14 +49,14 @@ type Conn struct {
 }
 
 // 同一次校正的确认和坐标回报共用一个队列位置，写出时仍是两帧。
-// 仅在登录时分配加密切换参数，避免扩大每个常驻队列元素。
+// 仅在登录时分配同步或加密切换参数，避免扩大每个常驻队列元素。
 type writeItem struct {
-	payload          []byte
-	followUp         []byte
-	enableEncryption *encryptionSwitch
+	payload  []byte
+	followUp []byte
+	barrier  *writeBarrier
 }
 
-type encryptionSwitch struct {
+type writeBarrier struct {
 	secret []byte
 	done   chan error
 }
@@ -136,6 +136,12 @@ func (c *Conn) enqueue(payload, followUp []byte) (err error) {
 	}
 }
 
+// SendSync 排入一帧并等待写循环真正写入底层连接。
+// 状态切换包使用它，避免编码器在写循环尚未取出旧帧前被替换。
+func (c *Conn) SendSync(payload []byte) error {
+	return c.sendAndWait(writeItem{payload: payload})
+}
+
 // SendEncryptionResponse 发送登录加密应答并把连接切换为 AES/CFB8。
 // 返回时应答帧已明文写出、收发加密均已启用；之后 Send/ReadPayload
 // 全部走密文。secret 为 16 字节共享密钥（同时作 IV，原版语义）。
@@ -146,25 +152,48 @@ func (c *Conn) SendEncryptionResponse(payload, secret []byte) error {
 	if len(secret) != 16 {
 		return fmt.Errorf("共享密钥长度 %d，期望 16", len(secret))
 	}
-	done := make(chan error, 1)
-	item := writeItem{
-		payload:          payload,
-		enableEncryption: &encryptionSwitch{secret: append([]byte(nil), secret...), done: done},
+	return c.sendAndWait(writeItem{
+		payload: payload,
+		barrier: &writeBarrier{secret: append([]byte(nil), secret...)},
+	})
+}
+
+// 底层写错会先结束写循环，连接持有者可能还在同步等待这帧，不能只等待 Close。
+func (c *Conn) sendAndWait(item writeItem) error {
+	if c.closed.Load() {
+		return ErrConnClosed
 	}
+	if item.barrier == nil {
+		item.barrier = &writeBarrier{}
+	}
+	item.barrier.done = make(chan error, 1)
 	select {
 	case c.queue <- item:
 	case <-c.done:
 		return ErrConnClosed
+	case <-c.writeDone:
+		return c.writeFailure()
 	}
 	select {
-	case err := <-done:
+	case err := <-item.barrier.done:
 		return err
 	case <-c.done:
-		if err := c.WriteError(); err != nil {
+		return c.writeFailure()
+	case <-c.writeDone:
+		select {
+		case err := <-item.barrier.done:
 			return err
+		default:
+			return c.writeFailure()
 		}
-		return ErrConnClosed
 	}
+}
+
+func (c *Conn) writeFailure() error {
+	if err := c.WriteError(); err != nil {
+		return err
+	}
+	return ErrConnClosed
 }
 
 func (c *Conn) writeLoop() {
@@ -205,13 +234,13 @@ func (c *Conn) writeLoop() {
 			}
 		}
 		appendItem(item)
-		if item.enableEncryption == nil {
+		if item.barrier == nil {
 		drain:
 			for frames < 256 && len(scratch) < 60*1024 {
 				select {
 				case next := <-c.queue:
-					// 加密切换帧独占一次写。批次只剩一帧空间时将整对留给下一批。
-					if next.enableEncryption != nil || frames == 255 && next.followUp != nil {
+					// 登录同步帧独占一次写。批次只剩一帧空间时将整对留给下一批。
+					if next.barrier != nil || frames == 255 && next.followUp != nil {
 						deferred = &next
 						break drain
 					}
@@ -223,15 +252,22 @@ func (c *Conn) writeLoop() {
 		}
 		c.encMu.Unlock()
 		if _, err := c.nc.Write(scratch); err != nil {
+			if c.closed.Load() {
+				// 主动关闭时由 Close 统一收尾，不能抢先中断读侧。
+				return
+			}
 			c.writeErr.Store(err)
 			c.shutdown()
 			return
 		}
-		if change := item.enableEncryption; change != nil {
-			if err := c.activateEncryption(change.secret); err != nil {
-				change.done <- err
-				_ = c.nc.Close()
-				return
+		if change := item.barrier; change != nil {
+			if change.secret != nil {
+				if err := c.activateEncryption(change.secret); err != nil {
+					// 同步等待者和后续发送者都需要看到失败，不能让已退出的写循环留下可写连接。
+					c.writeErr.Store(err)
+					c.shutdown()
+					return
+				}
 			}
 			change.done <- nil
 		}
@@ -277,6 +313,9 @@ func (c *Conn) ReadPayload(buf []byte) ([][]byte, error) {
 }
 
 func (c *Conn) readFrames(buf []byte, one bool) ([][]byte, error) {
+	if c.closed.Load() {
+		return nil, net.ErrClosed
+	}
 	c.decMu.Lock()
 	if c.dec.Pending() > 0 {
 		frames, err := c.feedLocked(nil, one)
@@ -287,6 +326,9 @@ func (c *Conn) readFrames(buf []byte, one bool) ([][]byte, error) {
 	}
 	c.decMu.Unlock()
 	n, err := c.nc.Read(buf)
+	if c.closed.Load() {
+		return nil, net.ErrClosed
+	}
 	if err != nil {
 		// TCP 重置在不同系统上由不同的底层错误表示。保留读超时后的重试，
 		// 对端正常关闭或连接中断时则立即撤销旧阶段发送权限。
@@ -333,8 +375,15 @@ func (c *Conn) shutdown() {
 		c.closed.Store(true)
 		c.phase.mu.Unlock()
 		close(c.done)
-		// 先关底层 socket：写循环若阻塞在 Write（对端不消费）
-		// 会立即以错误返回，否则 Close 会永远等不到写循环退出。
+		// 初始区块还在到达时，直接关闭有未读数据的 TCP 会让服务端收到连接重置。
+		// 先发送 FIN，等对端读到并结束下行。只丢弃尚在途的数据，不交给业务层。
+		// 限制字节数和总时长，持续推流或不响应的对端也不能阻塞回收。
+		if tcp, ok := c.nc.(*net.TCPConn); ok && tcp.CloseWrite() == nil {
+			limit := time.AfterFunc(100*time.Millisecond, func() { _ = tcp.Close() })
+			_, _ = io.CopyN(io.Discard, tcp, 2<<20)
+			limit.Stop()
+		}
+		// 关闭底层连接以解除阻塞写入，再等待唯一写循环退出。
 		_ = c.nc.Close()
 	})
 }

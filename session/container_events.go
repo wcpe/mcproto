@@ -7,6 +7,7 @@ import (
 
 	"github.com/wcpe/mcproto/internal/nbt"
 	"github.com/wcpe/mcproto/internal/wire"
+	"github.com/wcpe/mcproto/profile"
 )
 
 var (
@@ -53,16 +54,19 @@ type ContainerEvent struct {
 	WindowID      int32
 	HasWindowID   bool
 	InventoryType int32
-	SlotCount     int32
-	EntityID      int32
-	StateID       int32
-	HasStateID    bool
-	Slot          int32
-	HasSlot       bool
-	Title         json.RawMessage
-	Item          ContainerItem
-	Items         []ContainerItem
-	CarriedItem   ContainerItem
+	// 1.8 到 1.13.2 使用字符串类型。1.7 的窗口使用数字类型和独立的标题标志。
+	LegacyType       string
+	UseProvidedTitle bool
+	SlotCount        int32
+	EntityID         int32
+	StateID          int32
+	HasStateID       bool
+	Slot             int32
+	HasSlot          bool
+	Title            json.RawMessage
+	Item             ContainerItem
+	Items            []ContainerItem
+	CarriedItem      ContainerItem
 }
 
 // StateFor 返回本次回写可用于当前窗口的状态编号。调用方必须按接收顺序传入同一轮窗口的事件。
@@ -154,7 +158,7 @@ func (e *ContainerEvent) read(v *VersionedConn, r *wire.Reader, body []byte) err
 
 	e.HasWindowID = true
 	switch {
-	case e.Kind == ContainerEventOpen || v.Protocol >= 768:
+	case e.Kind == ContainerEventOpen && v.Protocol >= 477 || v.Protocol >= 768:
 		e.WindowID = r.VarInt()
 	case e.Kind == ContainerEventSlot:
 		// 766、767 的 ContainerID 虽声明为 u8，原版 set_slot 仍以有符号字节传递 -1、-2。
@@ -169,6 +173,9 @@ func (e *ContainerEvent) read(v *VersionedConn, r *wire.Reader, body []byte) err
 	case ContainerEventClose:
 		return nil
 	case ContainerEventOpen:
+		if v.Protocol < 477 {
+			return e.readLegacyOpen(v.Protocol, r)
+		}
 		e.InventoryType = r.VarInt()
 		if e.InventoryType < 0 {
 			return ErrContainerField
@@ -198,18 +205,26 @@ func (e *ContainerEvent) read(v *VersionedConn, r *wire.Reader, body []byte) err
 		return nil
 	}
 
-	e.HasStateID = true
-	e.StateID = r.VarInt()
-	if e.StateID < 0 {
-		return ErrContainerField
+	e.HasStateID = profile.For(v.Protocol).StateID
+	if e.HasStateID {
+		e.StateID = r.VarInt()
+		if e.StateID < 0 {
+			return ErrContainerField
+		}
 	}
 	if e.Kind == ContainerEventItems {
-		n := r.VarInt()
+		// 1.17 及以前没有全量光标槽，数量是有符号短整数。
+		var n int32
+		if e.HasStateID {
+			n = r.VarInt()
+		} else {
+			n = int32(r.Int16())
+		}
 		// 除去最后的光标物品，每槽至少占一个字节。单槽索引是有符号短整数。
 		if n < 0 || n > 1<<15 {
 			return ErrContainerField
 		}
-		if int(n) >= r.Remaining() {
+		if int(n) > r.Remaining() || e.HasStateID && int(n) == r.Remaining() {
 			return ErrContainerTruncated
 		}
 		e.Items = make([]ContainerItem, n)
@@ -219,7 +234,9 @@ func (e *ContainerEvent) read(v *VersionedConn, r *wire.Reader, body []byte) err
 				return err
 			}
 		}
-		e.CarriedItem, err = v.readContainerItem(r, body)
+		if e.HasStateID {
+			e.CarriedItem, err = v.readContainerItem(r, body)
+		}
 		return err
 	}
 	e.HasSlot = true
@@ -240,4 +257,35 @@ func (e *ContainerEvent) read(v *VersionedConn, r *wire.Reader, body []byte) err
 	}
 	e.Item, err = v.readContainerItem(r, body)
 	return err
+}
+
+// 1.7 标题是纯文本，转成 JSON 字符串。后续版本保留原始文本组件。
+func (e *ContainerEvent) readLegacyOpen(protocol int32, r *wire.Reader) error {
+	if protocol <= 5 {
+		e.InventoryType = int32(r.Byte())
+		e.Title, _ = json.Marshal(r.String(32))
+		e.SlotCount = int32(r.Byte())
+		switch r.Byte() {
+		case 0:
+		case 1:
+			e.UseProvidedTitle = true
+		default:
+			return ErrContainerField
+		}
+		if e.InventoryType == 11 {
+			e.EntityID = r.Int32()
+		}
+		return nil
+	}
+	e.LegacyType = r.String(32)
+	title := r.String(32767)
+	if e.LegacyType == "" || !validEntityJSONComponent(title) {
+		return ErrContainerField
+	}
+	e.Title = json.RawMessage(title)
+	e.SlotCount = int32(r.Byte())
+	if e.LegacyType == "EntityHorse" {
+		e.EntityID = r.Int32()
+	}
+	return nil
 }

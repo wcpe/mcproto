@@ -1,3 +1,5 @@
-本目录 protocol.json 数据基线来源于 PrismarineJS/minecraft-data（MIT License）。
+本目录的协议和实体数据基线来自 PrismarineJS/minecraft-data 和对应分支（MIT License）。
 https://github.com/PrismarineJS/minecraft-data
 后续由本仓库自维护版本差分与修正。
+
+来源提交和校验值见 sources.json。26.x 的实体编号和包编号对照使用相应版本原版服务端自行生成的注册表报告。

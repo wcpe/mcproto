@@ -36,6 +36,15 @@
 
 [protodiff](cmd/protodiff/)、[protogen](cmd/protogen/) 和 [mockserver](cmd/mockserver/) 是维护和调试命令。要定制测试服务端的行为，请在 Go 测试中使用 `testkit.MockServer`。
 
+## 稀疏协议与能力
+
+- `version.LookupRelease(name)` 返回代表版本、补丁别名、Java 主版本和准入状态。它可用于诊断待验证协议，普通连接必须再检查 `version.Resolve`。版本索引只在启动时读取内嵌来源锁。若清单与内嵌来源矛盾或重名，模块初始化会停止，防止用错误协议发包。
+- `version.Releases()` 返回每个稳定正式版到协议号的副本，`version.Describe(protocol)` 提供布局和能力。`data.VersionManifest()` 含尚未开放的状态。`Registry.LoadImported` 只供兼容性测试。`Nearest` 不参与握手选择。
+- [profile](profile/) 集中描述字段差异。`For` 不能用于判断支持范围。优先检查 `version.Supported`。`profile.ErrUnsupported` 可通过 `errors.Is` 识别。`Capabilities.WithServer` 可按实际服务端能力收窄结果。
+- `session.LoginProfileFor`、`LoginIDsFromRegistry` 和 `IDsFromRegistry` 分别选择登录字段、登录包号和生存包号。`ConfirmPosition` 在协议 777 起只发送带绝对姿态的确认。`EntityEvent.DeltaBlocks` 统一定点与分步移动。
+- `ContainerClick.TransactionID` 和 `ClickedItem` 用于 1.16.5 及以前。1.17 使用变化列表但无状态编号，1.17.1 起在收到同步包后用 `ContainerEvent.StateFor` 读取编号。`BlockEvent.LegacyAck` 区分旧式挖掘回执与现代序列确认。
+- 版本别名、运行时、编解码验证和未覆盖组合见[版本表](docs/protocol/new-version-onboarding.md#版本对照)。新增公开字段后请使用带字段名的 Go 结构体字面量。
+
 ## 兼容性
 
 当前使用 v0 系列标签。升级前检查[变更记录](CHANGELOG.md)，固定模块版本并验证目标协议、包方向和加载器组合。新增或调整导出符号时同步更新文档、回归测试和迁移说明。公开 Go 接口、Minecraft 协议号和加载器版本各有独立的生命周期。

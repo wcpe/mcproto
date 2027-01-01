@@ -1,6 +1,9 @@
 package wire
 
-import "strings"
+import (
+	"strings"
+	"unicode/utf8"
+)
 
 // MaxChannelBytes 是协议字符串允许的最大字符数。显式命名空间的通道只含 ASCII。
 const MaxChannelBytes = 32767
@@ -23,4 +26,22 @@ func ValidChannel(channel string) bool {
 		return false
 	}
 	return true
+}
+
+// ValidLegacyChannel 检查 1.13 之前的频道名。旧式名称允许大写和竖线，限 20 个 UTF-16 码元。
+func ValidLegacyChannel(channel string) bool {
+	if channel == "" || len(channel) > 60 || !utf8.ValidString(channel) {
+		return false
+	}
+	units := 0
+	for _, r := range channel {
+		if r < 32 || r == 127 {
+			return false
+		}
+		units++
+		if r > 0xffff {
+			units++
+		}
+	}
+	return units <= 20
 }

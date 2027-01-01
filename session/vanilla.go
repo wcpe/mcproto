@@ -1,6 +1,10 @@
 package session
 
-import "fmt"
+import (
+	"fmt"
+
+	"github.com/wcpe/mcproto/profile"
+)
 
 // 原版客户端操作面：play 态 serverbound 包族的语义封装。
 // 字段按各版本 schema 的并集发送——解释器只写当前版本存在的字段，额外键被忽略；
@@ -9,16 +13,19 @@ import "fmt"
 // SendPlayIfSupported 在当前协议存在该 serverbound 包时发送，否则返回明确错误。
 func (v *VersionedConn) SendPlayIfSupported(name string, values map[string]any) error {
 	if _, ok := v.Reg.PacketID("play", "toServer", name); !ok {
-		return fmt.Errorf("协议 %d 无 serverbound 包 %s", v.Protocol, name)
+		return fmt.Errorf("%w: 协议 %d 无 serverbound 包 %s", profile.ErrUnsupported, v.Protocol, name)
 	}
 	return v.SendPlay(name, values)
 }
 
 // ===== 自动应答与客户端状态 =====
 
-// ConfirmTeleport 确认服务端传送（原版收到 position/position_look 后必回）。
+// ConfirmTeleport 仅确认传送序号。26.3 起须改用带绝对姿态的 ConfirmPosition。
 // 必须使用服务端下发的 teleportId；伪造 id 会被原版服务器按非法移动断开。
 func (v *VersionedConn) ConfirmTeleport(id int32) error {
+	if v.Protocol >= 777 {
+		return fmt.Errorf("协议 %d 确认传送需要绝对姿态，请使用 ConfirmPosition", v.Protocol)
+	}
 	return v.sendTeleportConfirm(id, nil)
 }
 
@@ -59,6 +66,9 @@ func (v *VersionedConn) CookieResponse(key string, value []byte) error {
 
 // MessageAcknowledgement 确认已处理的签名聊天消息数量。
 func (v *VersionedConn) MessageAcknowledgement(count int32) error {
+	if v.Protocol == 760 {
+		return fmt.Errorf("%w: 协议 760 需要带签名历史的确认，无法只发计数", profile.ErrUnsupported)
+	}
 	return v.SendPlay("message_acknowledgement", map[string]any{"count": int64(count)})
 }
 
@@ -89,6 +99,7 @@ func (v *VersionedConn) SendClientSettings(s ClientSettings) error {
 		"locale": s.Locale, "viewDistance": s.ViewDistance,
 		"chatFlags": int64(s.ChatFlags), "chatColors": s.ChatColors,
 		"skinParts": int64(s.SkinParts), "mainHand": int64(s.MainHand),
+		"showCape": s.SkinParts&1 != 0, "disableTextFiltering": !s.EnableTextFiltering,
 		"enableTextFiltering": s.EnableTextFiltering, "enableServerListing": s.EnableServerListing,
 		"particleStatus": int64(s.ParticleStatus),
 	})
@@ -96,7 +107,7 @@ func (v *VersionedConn) SendClientSettings(s ClientSettings) error {
 
 // SendAbilities 上报玩家能力位（0x01 无敌、0x02 飞行、0x04 允许飞行、0x08 创造）。
 func (v *VersionedConn) SendAbilities(flags int8) error {
-	return v.SendPlay("abilities", map[string]any{"flags": flags})
+	return v.SendPlay("abilities", map[string]any{"flags": flags, "flyingSpeed": float32(.05), "walkingSpeed": float32(.1)})
 }
 
 // TabComplete 请求命令/参数补全。
@@ -284,6 +295,32 @@ func (v *VersionedConn) EditBook(hand int32, pages []string, title *string) erro
 	if title != nil {
 		titleValue = *title
 	}
+	if v.Protocol >= 393 && v.Protocol < 756 {
+		if hand != 0 && (v.Protocol == 393 || hand != 1) {
+			return fmt.Errorf("%w: 协议 %d 不支持该书本手位", profile.ErrUnsupported, v.Protocol)
+		}
+		// 旧版使用带有 pages/title 的书与笔物品栈，编号按各版 pc/items.json 锁定。
+		bookID := int32(687)
+		switch {
+		case v.Protocol >= 755:
+			bookID = 942
+		case v.Protocol >= 751:
+			bookID = 825
+		case v.Protocol >= 735:
+			bookID = 824
+		case v.Protocol >= 573:
+			bookID = 758
+		case v.Protocol >= 477:
+			bookID = 757
+		case v.Protocol >= 404:
+			bookID = 692
+		}
+		tag := map[string]any{"pages": pageItems}
+		if title != nil {
+			tag["title"] = *title
+		}
+		return v.SendPlay("edit_book", map[string]any{"new_book": ItemSlot(bookID, 1, tag), "signing": title != nil, "hand": hand})
+	}
 	return v.SendPlay("edit_book", map[string]any{
 		"hand": int64(hand), "pages": pageItems, "title": titleValue,
 	})
@@ -291,8 +328,16 @@ func (v *VersionedConn) EditBook(hand int32, pages []string, title *string) erro
 
 // UpdateSign 提交告示牌文本（正反面由 front 指定）。
 func (v *VersionedConn) UpdateSign(x, y, z int32, front bool, lines [4]string) error {
+	if !front && v.Protocol < 763 {
+		return fmt.Errorf("%w: 协议 %d 无告示牌背面", profile.ErrUnsupported, v.Protocol)
+	}
+	var side int32
+	if front {
+		side = 1
+	}
 	return v.SendPlay("update_sign", map[string]any{
-		"location": PosValue(x, y, z), "isFrontText": front,
+		"signTextSlot": side,
+		"location":     PosValue(x, y, z), "isFrontText": front,
 		"text1": lines[0], "text2": lines[1], "text3": lines[2], "text4": lines[3],
 	})
 }
@@ -300,6 +345,9 @@ func (v *VersionedConn) UpdateSign(x, y, z int32, front bool, lines [4]string) e
 // SetBeaconEffect 选择信标增益（nil 表示清除该槽）。
 func (v *VersionedConn) SetBeaconEffect(primary, secondary *int32) error {
 	var primaryValue, secondaryValue any
+	if v.Protocol < 759 {
+		primaryValue, secondaryValue = int32(-1), int32(-1)
+	}
 	if primary != nil {
 		primaryValue = int64(*primary)
 	}
@@ -374,6 +422,7 @@ func (v *VersionedConn) UpdateJigsawBlock(
 ) error {
 	return v.SendPlay("update_jigsaw_block", map[string]any{
 		"location": PosValue(x, y, z), "name": name, "target": target, "pool": pool,
+		"attachmentType": name, "targetPool": pool,
 		"finalState": finalState, "jointType": jointType,
 		"selection_priority": int64(selectionPriority), "placement_priority": int64(placementPriority),
 	})

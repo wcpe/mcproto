@@ -10,7 +10,7 @@ sidebar_position: 2
 
 | 想完成的任务 | 从这里开始 |
 | --- | --- |
-| 查询版本和包 ID | [最小示例](../README.md#五分钟上手) · [版本对照](protocol/new-version-onboarding.md#版本对照) |
+| 查询稀疏版本、能力和包 ID | [最小示例](../README.md#五分钟上手) · [版本对照](protocol/new-version-onboarding.md#版本对照) |
 | 运行回环登录、配置和自定义消息 | [本机会话示例](session/README.md) · [加载器画像](session/README.md#加载器画像) |
 | 核对方块变化、挖掘和放置请求 | [方块变化与挖掘确认](session/block-events.md) |
 | 核对实体生成、传送、批量移除和交互反馈 | [实体事件与交互](session/entities.md) |

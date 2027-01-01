@@ -57,15 +57,39 @@ func TestPacketTableAllVersions(t *testing.T) {
 		if len(sb) < 20 {
 			t.Errorf("%d serverbound 包仅 %d 个", proto, len(sb))
 		}
-		for _, stage := range []string{"login", "configuration", "play"} {
+		for _, state := range []string{"handshake", "status", "login", "configuration", "play"} {
 			for _, dir := range []string{"toClient", "toServer"} {
-				for id, name := range reg.PacketIDs(stage, dir) {
-					if reverse, ok := reg.PacketID(stage, dir, name); !ok || reverse != id {
-						t.Errorf("%d %s %s 包 %s 正反索引不一致", proto, stage, dir, name)
+				for id, name := range reg.PacketIDs(state, dir) {
+					if back, ok := reg.PacketID(state, dir, name); !ok || back != id {
+						t.Fatalf("%d %s/%s/%s 反查错误", proto, state, dir, name)
+					}
+					if ty, ok := reg.PacketType(state, dir, name); !ok || ty == Native("native") {
+						t.Fatalf("%d %s/%s/%s 缺少包体", proto, state, dir, name)
 					}
 				}
 			}
 		}
 		t.Logf("%d(%s) play cb=%d sb=%d", proto, data.GameVersion[proto], len(cb), len(sb))
+	}
+}
+
+func BenchmarkPacketIndex(b *testing.B) {
+	buf, err := data.Protos.ReadFile("protos/779.json")
+	if err != nil {
+		b.Fatal(err)
+	}
+	reg, err := LoadFile(buf)
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, ok := reg.PacketID("play", "toClient", "entity_metadata"); !ok {
+			b.Fatal("编号丢失")
+		}
+		if _, ok := reg.PacketType("play", "toClient", "entity_metadata"); !ok {
+			b.Fatal("类型丢失")
+		}
 	}
 }

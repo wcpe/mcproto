@@ -6,7 +6,7 @@ sidebar_position: 4
 
 # 登录、重生与切服
 
-本页示例使用开发中的接口。已发布的 v0.15.0 尚无 `PendingWorldChange`，运行示例时需要固定到包含该方法的修订。旧版本接入方式见[代理与兼容边界](#代理与兼容边界)。
+本页示例使用 v0.16.0 提供的接口。v0.15.0 尚无 `PendingWorldChange`，运行示例时需要固定到包含该方法的修订。旧版本接入方式见[代理与兼容边界](#代理与兼容边界)。
 
 `PerformHandshakeAndLogin` 返回成功表示登录通过。`Conn.State()` 表示当前协议阶段。进入 `StatePlay` 后还要分别观察游戏阶段的 `login`、`respawn` 和位置校正，不能把登录成功直接算作进入世界。
 
@@ -79,7 +79,7 @@ func readWorld(v *session.VersionedConn, hooks *session.ConfigHooks,
             if consumed {
                 continue
             }
-            if name == "login" && v.Protocol == 763 {
+            if name == "login" && v.Protocol < 764 {
                 if err := v.SendClientInformation(4); err != nil {
                     return err
                 }

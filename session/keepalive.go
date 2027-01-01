@@ -5,16 +5,14 @@ import (
 	"time"
 
 	"github.com/wcpe/mcproto/internal/wire"
+	"github.com/wcpe/mcproto/schema"
 )
 
-// play 态 keepalive 与传送确认。
-// 763 基线：clientbound keepalive 0x23（play），serverbound 回 0x12 同值；
-// clientbound synchronise player position（传送）0x3C，serverbound confirm teleport 0x00。
-// 注意：这些是 763 的 ID，多版本差分在 version 包落地后改为按版本查表，
-// 这里把 ID 抽为可注入字段正是为了那个未来——行为与版本数据分离。
-
+// 标准入口通过 IDsFromRegistry 选择版本，手工指定四个编号的旧入口保留 763 布局。
 // PlayPacketIDs 版本相关的 play 态包 ID 表（763 默认值）。
 type PlayPacketIDs struct {
+	registry                *schema.Registry
+	protocol                int32
 	ClientboundKeepalive    int32 // 763: 0x23
 	ServerboundKeepalive    int32 // 763: 0x12
 	ClientboundSyncPosition int32 // 763: 0x3C
@@ -31,13 +29,57 @@ func IDs763() PlayPacketIDs {
 	}
 }
 
+// IDsFromRegistry 从版本 schema 的语义包名构造 play 生存包 ID。
+// 旧版和未来版本的包号可能完全不同，调用方不应复制 763 的常量。
+func IDsFromRegistry(reg *schema.Registry, protocol int32) (PlayPacketIDs, error) {
+	if reg == nil {
+		return PlayPacketIDs{}, fmt.Errorf("协议 %d 缺少 schema 注册表", protocol)
+	}
+	// 未绑定版本的自定义表仍可显式选版，内嵌表的包号不能跨协议复用。
+	if !payloadRegistry(reg, protocol) {
+		return PlayPacketIDs{}, ErrPayloadProtocol
+	}
+	lookup := func(direction, name string) (int32, error) {
+		id, ok := reg.PacketID("play", direction, name)
+		if !ok {
+			return 0, fmt.Errorf("协议 %d 缺少 play.%s %s", protocol, direction, name)
+		}
+		return id, nil
+	}
+	clientKeepalive, err := lookup("toClient", "keep_alive")
+	if err != nil {
+		return PlayPacketIDs{}, err
+	}
+	serverKeepalive, err := lookup("toServer", "keep_alive")
+	if err != nil {
+		return PlayPacketIDs{}, err
+	}
+	clientPosition, err := lookup("toClient", "position")
+	if err != nil {
+		return PlayPacketIDs{}, err
+	}
+	serverConfirm := int32(-1)
+	if id, ok := reg.PacketID("play", "toServer", "teleport_confirm"); ok {
+		serverConfirm = id
+	}
+	return PlayPacketIDs{
+		registry: reg, protocol: protocol,
+		ClientboundKeepalive:    clientKeepalive,
+		ServerboundKeepalive:    serverKeepalive,
+		ClientboundSyncPosition: clientPosition,
+		ServerboundConfirmTp:    serverConfirm,
+	}, nil
+}
+
 // PlayHandler play 态最小生存处理：keepalive 应答与传送确认。
 // 这两个包不应答就会被服务器踢下线——bot 在线保持的全部秘密。
 type PlayHandler struct {
-	conn *Conn
-	ids  PlayPacketIDs
+	conn      *Conn
+	ids       PlayPacketIDs
+	versioned *VersionedConn
+	pose      PlayerPose
 
-	// OnTeleport 收到包中的原始坐标与传送编号，坐标可能是相对值。
+	// OnTeleport 在注册表模式下返回解析后的坐标与传送编号。手工包号模式保留原始坐标。
 	// 需要解析相对位和视角时请使用 VersionedConn.OnCorrection。
 	OnTeleport func(x, y, z float64, teleportID int32)
 	// OnUnknownPacket 其余 play 包旁路回调（实体跟踪等上层理解层挂点）。可为 nil。
@@ -45,7 +87,21 @@ type PlayHandler struct {
 }
 
 func NewPlayHandler(c *Conn, ids PlayPacketIDs) *PlayHandler {
-	return &PlayHandler{conn: c, ids: ids}
+	h := &PlayHandler{conn: c, ids: ids}
+	if ids.registry != nil {
+		h.versioned = NewVersionedConn(c, ids.registry, ids.protocol)
+		h.versioned.OnCorrection = func(c PositionCorrection) error {
+			h.pose = c.Resolve(h.pose, ids.protocol)
+			if err := h.versioned.ConfirmPosition(c.ID, h.pose); err != nil {
+				return err
+			}
+			if h.OnTeleport != nil {
+				h.OnTeleport(h.pose.X, h.pose.Y, h.pose.Z, c.ID)
+			}
+			return nil
+		}
+	}
+	return h
 }
 
 // HandleFrame 处理一个 play 态载荷帧（包 ID + 数据）。
@@ -60,12 +116,19 @@ func (h *PlayHandler) HandleFrame(frame []byte) (consumed bool, err error) {
 	if r.Err() != nil {
 		return false, r.Err()
 	}
+	if h.versioned != nil && (id == h.ids.ClientboundKeepalive || id == h.ids.ClientboundSyncPosition) {
+		_, consumed, err := h.versioned.HandleFrame(frame)
+		return consumed, err
+	}
 	switch id {
 	case h.ids.ClientboundKeepalive:
 		if r.Remaining() != 8 {
 			return true, fmt.Errorf("keep_alive 载荷应为 8 字节")
 		}
 		ka := r.Int64()
+		if r.Err() != nil || r.Remaining() != 0 {
+			return true, fmt.Errorf("keep_alive 长度无效")
+		}
 		resp := wire.NewWriterCap(11)
 		resp.VarInt(h.ids.ServerboundKeepalive)
 		resp.Int64(ka)

@@ -10,8 +10,8 @@ import (
 
 // S2CAbilities 由 abilities 生成
 type S2CAbilities struct {
-	Flags int8
-	FlyingSpeed float32
+	Flags        int8
+	FlyingSpeed  float32
 	WalkingSpeed float32
 }
 
@@ -51,15 +51,15 @@ type S2CActionBar struct {
 
 // S2CAdvancements 由 advancements 生成
 type S2CAdvancements struct {
-	Reset bool
+	Reset              bool
 	AdvancementMapping []any
-	Identifiers []string
-	ProgressMapping []any
+	Identifiers        []string
+	ProgressMapping    []any
 }
 
 // S2CAnimation 由 animation 生成
 type S2CAnimation struct {
-	EntityId int32
+	EntityId  int32
 	Animation byte
 }
 
@@ -77,7 +77,7 @@ func DecodeS2CAnimation(r *wire.Reader, v *S2CAnimation) {
 
 // S2CAttachEntity 由 attach_entity 生成
 type S2CAttachEntity struct {
-	EntityId int32
+	EntityId  int32
 	VehicleId int32
 }
 
@@ -96,33 +96,33 @@ func DecodeS2CAttachEntity(r *wire.Reader, v *S2CAttachEntity) {
 // S2CBlockAction 由 block_action 生成
 type S2CBlockAction struct {
 	Location any /* named:position */
-	Byte1 byte
-	Byte2 byte
-	BlockId int32
+	Byte1    byte
+	Byte2    byte
+	BlockId  int32
 }
 
 // S2CBlockBreakAnimation 由 block_break_animation 生成
 type S2CBlockBreakAnimation struct {
-	EntityId int32
-	Location any /* named:position */
+	EntityId     int32
+	Location     any /* named:position */
 	DestroyStage int8
 }
 
 // S2CBlockChange 由 block_change 生成
 type S2CBlockChange struct {
 	Location any /* named:position */
-	Type int32
+	Type     int32
 }
 
 // S2CBossBar 由 boss_bar 生成
 type S2CBossBar struct {
 	EntityUUID [16]byte
-	Action int32
-	Title any
-	Health any
-	Color any
-	Dividers any
-	Flags any
+	Action     int32
+	Title      any
+	Health     any
+	Color      any
+	Dividers   any
+	Flags      any
 }
 
 // S2CCamera 由 camera 生成
@@ -142,7 +142,7 @@ func DecodeS2CCamera(r *wire.Reader, v *S2CCamera) {
 
 // S2CChatSuggestions 由 chat_suggestions 生成
 type S2CChatSuggestions struct {
-	Action int32
+	Action  int32
 	Entries []string
 }
 
@@ -222,7 +222,7 @@ type S2CCloseWindow struct {
 type S2CCollect struct {
 	CollectedEntityId int32
 	CollectorEntityId int32
-	PickupItemCount int32
+	PickupItemCount   int32
 }
 
 // EncodeS2CCollect 静态编码（字节级与解释器对拍锁定）
@@ -243,26 +243,26 @@ func DecodeS2CCollect(r *wire.Reader, v *S2CCollect) {
 type S2CCraftProgressBar struct {
 	WindowId any /* named:ContainerID */
 	Property int16
-	Value int16
+	Value    int16
 }
 
 // S2CCraftRecipeResponse 由 craft_recipe_response 生成
 type S2CCraftRecipeResponse struct {
 	WindowId any /* named:ContainerID */
-	Recipe string
+	Recipe   string
 }
 
 // S2CCustomPayload 由 custom_payload 生成
 type S2CCustomPayload struct {
 	Channel string
-	Data []byte
+	Data    []byte
 }
 
 // S2CDamageEvent 由 damage_event 生成
 type S2CDamageEvent struct {
-	EntityId int32
-	SourceTypeId int32
-	SourceCauseId int32
+	EntityId       int32
+	SourceTypeId   int32
+	SourceCauseId  int32
 	SourceDirectId int32
 	SourcePosition any /* option */
 }
@@ -270,13 +270,13 @@ type S2CDamageEvent struct {
 // S2CDeathCombatEvent 由 death_combat_event 生成
 type S2CDeathCombatEvent struct {
 	PlayerId int32
-	Message any /* named:anonymousNbt */
+	Message  any /* named:anonymousNbt */
 }
 
 // S2CDebugSample 由 debug_sample 生成
 type S2CDebugSample struct {
 	Sample []int64
-	Type int32
+	Type   int32
 }
 
 // EncodeS2CDebugSample 静态编码（字节级与解释器对拍锁定）
@@ -301,7 +301,7 @@ func DecodeS2CDebugSample(r *wire.Reader, v *S2CDebugSample) {
 
 // S2CDeclareCommands 由 declare_commands 生成
 type S2CDeclareCommands struct {
-	Nodes []any
+	Nodes     []any
 	RootIndex int32
 }
 
@@ -312,7 +312,7 @@ type S2CDeclareRecipes struct {
 
 // S2CDifficulty 由 difficulty 生成
 type S2CDifficulty struct {
-	Difficulty any
+	Difficulty       any
 	DifficultyLocked bool
 }
 
@@ -368,11 +368,11 @@ func DecodeS2CEntityDestroy(r *wire.Reader, v *S2CEntityDestroy) {
 
 // S2CEntityEffect 由 entity_effect 生成
 type S2CEntityEffect struct {
-	EntityId int32
-	EffectId int32
+	EntityId  int32
+	EffectId  int32
 	Amplifier int32
-	Duration int32
-	Flags byte
+	Duration  int32
+	Flags     byte
 }
 
 // EncodeS2CEntityEffect 静态编码（字节级与解释器对拍锁定）
@@ -395,14 +395,14 @@ func DecodeS2CEntityEffect(r *wire.Reader, v *S2CEntityEffect) {
 
 // S2CEntityEquipment 由 entity_equipment 生成
 type S2CEntityEquipment struct {
-	EntityId int32
+	EntityId   int32
 	Equipments any
 }
 
 // S2CEntityHeadRotation 由 entity_head_rotation 生成
 type S2CEntityHeadRotation struct {
 	EntityId int32
-	HeadYaw int8
+	HeadYaw  int8
 }
 
 // EncodeS2CEntityHeadRotation 静态编码（字节级与解释器对拍锁定）
@@ -420,8 +420,8 @@ func DecodeS2CEntityHeadRotation(r *wire.Reader, v *S2CEntityHeadRotation) {
 // S2CEntityLook 由 entity_look 生成
 type S2CEntityLook struct {
 	EntityId int32
-	Yaw int8
-	Pitch int8
+	Yaw      int8
+	Pitch    int8
 	OnGround bool
 }
 
@@ -458,11 +458,11 @@ type S2CEntityMetadata struct {
 // S2CEntityMoveLook 由 entity_move_look 生成
 type S2CEntityMoveLook struct {
 	EntityId int32
-	DX int16
-	DY int16
-	DZ int16
-	Yaw int8
-	Pitch int8
+	DX       int16
+	DY       int16
+	DZ       int16
+	Yaw      int8
+	Pitch    int8
 	OnGround bool
 }
 
@@ -503,17 +503,17 @@ func (v *S2CEntityMoveLook) RelMoveFields() (int32, int16, int16, int16, bool) {
 
 // S2CEntitySoundEffect 由 entity_sound_effect 生成
 type S2CEntitySoundEffect struct {
-	Sound any /* named:ItemSoundHolder */
+	Sound         any /* named:ItemSoundHolder */
 	SoundCategory any /* named:soundSource */
-	EntityId int32
-	Volume float32
-	Pitch float32
-	Seed int64
+	EntityId      int32
+	Volume        float32
+	Pitch         float32
+	Seed          int64
 }
 
 // S2CEntityStatus 由 entity_status 生成
 type S2CEntityStatus struct {
-	EntityId int32
+	EntityId     int32
 	EntityStatus int8
 }
 
@@ -532,11 +532,11 @@ func DecodeS2CEntityStatus(r *wire.Reader, v *S2CEntityStatus) {
 // S2CEntityTeleport 由 entity_teleport 生成
 type S2CEntityTeleport struct {
 	EntityId int32
-	X float64
-	Y float64
-	Z float64
-	Yaw int8
-	Pitch int8
+	X        float64
+	Y        float64
+	Z        float64
+	Yaw      int8
+	Pitch    int8
 	OnGround bool
 }
 
@@ -572,7 +572,7 @@ func (v *S2CEntityTeleport) TeleportFields() (int32, float64, float64, float64) 
 
 // S2CEntityUpdateAttributes 由 entity_update_attributes 生成
 type S2CEntityUpdateAttributes struct {
-	EntityId int32
+	EntityId   int32
 	Properties []any
 }
 
@@ -584,8 +584,8 @@ type S2CEntityVelocity struct {
 
 // S2CExperience 由 experience 生成
 type S2CExperience struct {
-	ExperienceBar float32
-	Level int32
+	ExperienceBar   float32
+	Level           int32
 	TotalExperience int32
 }
 
@@ -605,34 +605,34 @@ func DecodeS2CExperience(r *wire.Reader, v *S2CExperience) {
 
 // S2CExplosion 由 explosion 生成
 type S2CExplosion struct {
-	X float64
-	Y float64
-	Z float64
-	Radius float32
-	AffectedBlockOffsets []any
-	PlayerMotionX float32
-	PlayerMotionY float32
-	PlayerMotionZ float32
-	BlockInteractionType int32
+	X                      float64
+	Y                      float64
+	Z                      float64
+	Radius                 float32
+	AffectedBlockOffsets   []any
+	PlayerMotionX          float32
+	PlayerMotionY          float32
+	PlayerMotionZ          float32
+	BlockInteractionType   int32
 	SmallExplosionParticle any /* named:Particle */
 	LargeExplosionParticle any /* named:Particle */
-	Sound any /* named:ItemSoundHolder */
+	Sound                  any /* named:ItemSoundHolder */
 }
 
 // S2CFacePlayer 由 face_player 生成
 type S2CFacePlayer struct {
-	FeetEyes int32
-	X float64
-	Y float64
-	Z float64
-	IsEntity bool
-	EntityId any
+	FeetEyes       int32
+	X              float64
+	Y              float64
+	Z              float64
+	IsEntity       bool
+	EntityId       any
 	EntityFeetEyes any
 }
 
 // S2CGameStateChange 由 game_state_change 生成
 type S2CGameStateChange struct {
-	Reason any
+	Reason   any
 	GameMode float32
 }
 
@@ -653,14 +653,14 @@ func DecodeS2CHeldItemSlot(r *wire.Reader, v *S2CHeldItemSlot) {
 
 // S2CHideMessage 由 hide_message 生成
 type S2CHideMessage struct {
-	Id int32
+	Id        int32
 	Signature any
 }
 
 // S2CHurtAnimation 由 hurt_animation 生成
 type S2CHurtAnimation struct {
 	EntityId int32
-	Yaw float32
+	Yaw      float32
 }
 
 // EncodeS2CHurtAnimation 静态编码（字节级与解释器对拍锁定）
@@ -677,14 +677,14 @@ func DecodeS2CHurtAnimation(r *wire.Reader, v *S2CHurtAnimation) {
 
 // S2CInitializeWorldBorder 由 initialize_world_border 生成
 type S2CInitializeWorldBorder struct {
-	X float64
-	Z float64
-	OldDiameter float64
-	NewDiameter float64
-	Speed int32
+	X                      float64
+	Z                      float64
+	OldDiameter            float64
+	NewDiameter            float64
+	Speed                  int32
 	PortalTeleportBoundary int32
-	WarningBlocks int32
-	WarningTime int32
+	WarningBlocks          int32
+	WarningTime            int32
 }
 
 // EncodeS2CInitializeWorldBorder 静态编码（字节级与解释器对拍锁定）
@@ -733,57 +733,57 @@ type S2CKickDisconnect struct {
 
 // S2CLogin 由 login 生成
 type S2CLogin struct {
-	EntityId int32
-	IsHardcore bool
-	WorldNames []string
-	MaxPlayers int32
-	ViewDistance int32
-	SimulationDistance int32
-	ReducedDebugInfo bool
+	EntityId            int32
+	IsHardcore          bool
+	WorldNames          []string
+	MaxPlayers          int32
+	ViewDistance        int32
+	SimulationDistance  int32
+	ReducedDebugInfo    bool
 	EnableRespawnScreen bool
-	DoLimitedCrafting bool
-	WorldState any /* named:SpawnInfo */
-	EnforcesSecureChat bool
+	DoLimitedCrafting   bool
+	WorldState          any /* named:SpawnInfo */
+	EnforcesSecureChat  bool
 }
 
 // S2CMap 由 map 生成
 type S2CMap struct {
 	ItemDamage int32
-	Scale int8
-	Locked bool
-	Icons any /* option */
-	Columns byte
-	Rows any
-	X any
-	Y any
-	Data any
+	Scale      int8
+	Locked     bool
+	Icons      any /* option */
+	Columns    byte
+	Rows       any
+	X          any
+	Y          any
+	Data       any
 }
 
 // S2CMapChunk 由 map_chunk 生成
 type S2CMapChunk struct {
-	X int32
-	Z int32
-	Heightmaps any /* named:anonymousNbt */
-	ChunkData any
-	BlockEntities []any
-	SkyLightMask []int64
-	BlockLightMask []int64
-	EmptySkyLightMask []int64
+	X                   int32
+	Z                   int32
+	Heightmaps          any /* named:anonymousNbt */
+	ChunkData           any
+	BlockEntities       []any
+	SkyLightMask        []int64
+	BlockLightMask      []int64
+	EmptySkyLightMask   []int64
 	EmptyBlockLightMask []int64
-	SkyLight [][]byte
-	BlockLight [][]byte
+	SkyLight            [][]byte
+	BlockLight          [][]byte
 }
 
 // S2CMultiBlockChange 由 multi_block_change 生成
 type S2CMultiBlockChange struct {
 	ChunkCoordinates any
-	Records []int32
+	Records          []int32
 }
 
 // S2CNbtQueryResponse 由 nbt_query_response 生成
 type S2CNbtQueryResponse struct {
 	TransactionId int32
-	Nbt any /* named:anonOptionalNbt */
+	Nbt           any /* named:anonOptionalNbt */
 }
 
 // S2COpenBook 由 open_book 生成
@@ -804,21 +804,21 @@ func DecodeS2COpenBook(r *wire.Reader, v *S2COpenBook) {
 // S2COpenHorseWindow 由 open_horse_window 生成
 type S2COpenHorseWindow struct {
 	WindowId any /* named:ContainerID */
-	NbSlots int32
+	NbSlots  int32
 	EntityId int32
 }
 
 // S2COpenSignEntity 由 open_sign_entity 生成
 type S2COpenSignEntity struct {
-	Location any /* named:position */
+	Location    any /* named:position */
 	IsFrontText bool
 }
 
 // S2COpenWindow 由 open_window 生成
 type S2COpenWindow struct {
-	WindowId int32
+	WindowId      int32
 	InventoryType int32
-	WindowTitle any /* named:anonymousNbt */
+	WindowTitle   any /* named:anonymousNbt */
 }
 
 // S2CPing 由 ping 生成
@@ -853,25 +853,25 @@ func DecodeS2CPingResponse(r *wire.Reader, v *S2CPingResponse) {
 
 // S2CPlayerChat 由 player_chat 生成
 type S2CPlayerChat struct {
-	SenderUuid [16]byte
-	Index int32
-	Signature any /* option */
-	PlainMessage string
-	Timestamp int64
-	Salt int64
-	PreviousMessages any /* named:previousMessages */
+	SenderUuid          [16]byte
+	Index               int32
+	Signature           any /* option */
+	PlainMessage        string
+	Timestamp           int64
+	Salt                int64
+	PreviousMessages    any /* named:previousMessages */
 	UnsignedChatContent any /* option */
-	FilterType int32
-	FilterTypeMask any
-	Type any /* named:ChatTypesHolder */
-	NetworkName any /* named:anonymousNbt */
-	NetworkTargetName any /* option */
+	FilterType          int32
+	FilterTypeMask      any
+	Type                any /* named:ChatTypesHolder */
+	NetworkName         any /* named:anonymousNbt */
+	NetworkTargetName   any /* option */
 }
 
 // S2CPlayerInfo 由 player_info 生成
 type S2CPlayerInfo struct {
 	Action any
-	Data []any
+	Data   []any
 }
 
 // S2CPlayerRemove 由 player_remove 生成
@@ -905,29 +905,29 @@ type S2CPlayerlistHeader struct {
 
 // S2CPosition 由 position 生成
 type S2CPosition struct {
-	X float64
-	Y float64
-	Z float64
-	Yaw float32
-	Pitch float32
-	Flags any /* named:PositionUpdateRelatives */
+	X          float64
+	Y          float64
+	Z          float64
+	Yaw        float32
+	Pitch      float32
+	Flags      any /* named:PositionUpdateRelatives */
 	TeleportId int32
 }
 
 // S2CProfilelessChat 由 profileless_chat 生成
 type S2CProfilelessChat struct {
 	Message any /* named:anonymousNbt */
-	Type any /* named:ChatTypesHolder */
-	Name any /* named:anonymousNbt */
-	Target any /* option */
+	Type    any /* named:ChatTypesHolder */
+	Name    any /* named:anonymousNbt */
+	Target  any /* option */
 }
 
 // S2CRelEntityMove 由 rel_entity_move 生成
 type S2CRelEntityMove struct {
 	EntityId int32
-	DX int16
-	DY int16
-	DZ int16
+	DX       int16
+	DY       int16
+	DZ       int16
 	OnGround bool
 }
 
@@ -974,7 +974,7 @@ func DecodeS2CRemoveEntityEffect(r *wire.Reader, v *S2CRemoveEntityEffect) {
 
 // S2CResetScore 由 reset_score 生成
 type S2CResetScore struct {
-	EntityName string
+	EntityName    string
 	ObjectiveName *string
 }
 
@@ -999,14 +999,14 @@ func DecodeS2CResetScore(r *wire.Reader, v *S2CResetScore) {
 
 // S2CRespawn 由 respawn 生成
 type S2CRespawn struct {
-	WorldState any /* named:SpawnInfo */
+	WorldState   any /* named:SpawnInfo */
 	CopyMetadata byte
 }
 
 // S2CScoreboardDisplayObjective 由 scoreboard_display_objective 生成
 type S2CScoreboardDisplayObjective struct {
 	Position int32
-	Name string
+	Name     string
 }
 
 // EncodeS2CScoreboardDisplayObjective 静态编码（字节级与解释器对拍锁定）
@@ -1023,22 +1023,22 @@ func DecodeS2CScoreboardDisplayObjective(r *wire.Reader, v *S2CScoreboardDisplay
 
 // S2CScoreboardObjective 由 scoreboard_objective 生成
 type S2CScoreboardObjective struct {
-	Name string
-	Action int8
-	DisplayText any
-	Type any
+	Name         string
+	Action       int8
+	DisplayText  any
+	Type         any
 	NumberFormat any
-	Styling any
+	Styling      any
 }
 
 // S2CScoreboardScore 由 scoreboard_score 生成
 type S2CScoreboardScore struct {
-	ItemName string
-	ScoreName string
-	Value int32
-	DisplayName any /* option */
+	ItemName     string
+	ScoreName    string
+	Value        int32
+	DisplayName  any /* option */
 	NumberFormat *int32
-	Styling any
+	Styling      any
 }
 
 // S2CSelectAdvancementTab 由 select_advancement_tab 生成
@@ -1065,13 +1065,13 @@ func DecodeS2CSelectAdvancementTab(r *wire.Reader, v *S2CSelectAdvancementTab) {
 
 // S2CServerData 由 server_data 生成
 type S2CServerData struct {
-	Motd any /* named:anonymousNbt */
+	Motd      any /* named:anonymousNbt */
 	IconBytes any /* option */
 }
 
 // S2CSetCooldown 由 set_cooldown 生成
 type S2CSetCooldown struct {
-	ItemID int32
+	ItemID        int32
 	CooldownTicks int32
 }
 
@@ -1089,7 +1089,7 @@ func DecodeS2CSetCooldown(r *wire.Reader, v *S2CSetCooldown) {
 
 // S2CSetPassengers 由 set_passengers 生成
 type S2CSetPassengers struct {
-	EntityId int32
+	EntityId   int32
 	Passengers []int32
 }
 
@@ -1115,7 +1115,7 @@ func DecodeS2CSetPassengers(r *wire.Reader, v *S2CSetPassengers) {
 
 // S2CSetProjectilePower 由 set_projectile_power 生成
 type S2CSetProjectilePower struct {
-	Id int32
+	Id                int32
 	AccelerationPower float64
 }
 
@@ -1134,9 +1134,9 @@ func DecodeS2CSetProjectilePower(r *wire.Reader, v *S2CSetProjectilePower) {
 // S2CSetSlot 由 set_slot 生成
 type S2CSetSlot struct {
 	WindowId any /* named:ContainerID */
-	StateId int32
-	Slot int16
-	Item any /* named:Slot */
+	StateId  int32
+	Slot     int16
+	Item     any /* named:Slot */
 }
 
 // S2CSetTickingState 由 set_ticking_state 生成
@@ -1169,8 +1169,8 @@ type S2CSetTitleText struct {
 
 // S2CSetTitleTime 由 set_title_time 生成
 type S2CSetTitleTime struct {
-	FadeIn int32
-	Stay int32
+	FadeIn  int32
+	Stay    int32
 	FadeOut int32
 }
 
@@ -1205,38 +1205,38 @@ func DecodeS2CSimulationDistance(r *wire.Reader, v *S2CSimulationDistance) {
 
 // S2CSoundEffect 由 sound_effect 生成
 type S2CSoundEffect struct {
-	Sound any /* named:ItemSoundHolder */
+	Sound         any /* named:ItemSoundHolder */
 	SoundCategory any /* named:soundSource */
-	X int32
-	Y int32
-	Z int32
-	Volume float32
-	Pitch float32
-	Seed int64
+	X             int32
+	Y             int32
+	Z             int32
+	Volume        float32
+	Pitch         float32
+	Seed          int64
 }
 
 // S2CSpawnEntity 由 spawn_entity 生成
 type S2CSpawnEntity struct {
-	EntityId int32
+	EntityId   int32
 	ObjectUUID [16]byte
-	Type int32
-	X float64
-	Y float64
-	Z float64
-	Pitch int8
-	Yaw int8
-	HeadPitch int8
+	Type       int32
+	X          float64
+	Y          float64
+	Z          float64
+	Pitch      int8
+	Yaw        int8
+	HeadPitch  int8
 	ObjectData int32
-	Velocity any /* named:vec3i16 */
+	Velocity   any /* named:vec3i16 */
 }
 
 // S2CSpawnEntityExperienceOrb 由 spawn_entity_experience_orb 生成
 type S2CSpawnEntityExperienceOrb struct {
 	EntityId int32
-	X float64
-	Y float64
-	Z float64
-	Count int16
+	X        float64
+	Y        float64
+	Z        float64
+	Count    int16
 }
 
 // EncodeS2CSpawnEntityExperienceOrb 静态编码（字节级与解释器对拍锁定）
@@ -1260,7 +1260,7 @@ func DecodeS2CSpawnEntityExperienceOrb(r *wire.Reader, v *S2CSpawnEntityExperien
 // S2CSpawnPosition 由 spawn_position 生成
 type S2CSpawnPosition struct {
 	Location any /* named:position */
-	Angle float32
+	Angle    float32
 }
 
 // S2CStartConfiguration 由 start_configuration 生成
@@ -1297,23 +1297,23 @@ func DecodeS2CStepTick(r *wire.Reader, v *S2CStepTick) {
 
 // S2CStopSound 由 stop_sound 生成
 type S2CStopSound struct {
-	Flags int8
+	Flags  int8
 	Source any
-	Sound any
+	Sound  any
 }
 
 // S2CSystemChat 由 system_chat 生成
 type S2CSystemChat struct {
-	Content any /* named:anonymousNbt */
+	Content     any /* named:anonymousNbt */
 	IsActionBar bool
 }
 
 // S2CTabComplete 由 tab_complete 生成
 type S2CTabComplete struct {
 	TransactionId int32
-	Start int32
-	Length int32
-	Matches []any
+	Start         int32
+	Length        int32
+	Matches       []any
 }
 
 // S2CTags 由 tags 生成
@@ -1323,33 +1323,33 @@ type S2CTags struct {
 
 // S2CTeams 由 teams 生成
 type S2CTeams struct {
-	Team string
-	Mode int8
-	Name any
-	FriendlyFire any
+	Team              string
+	Mode              int8
+	Name              any
+	FriendlyFire      any
 	NameTagVisibility any
-	CollisionRule any
-	Formatting any
-	Prefix any
-	Suffix any
-	Players any
+	CollisionRule     any
+	Formatting        any
+	Prefix            any
+	Suffix            any
+	Players           any
 }
 
 // S2CTileEntityData 由 tile_entity_data 生成
 type S2CTileEntityData struct {
 	Location any /* named:position */
-	Action int32
-	NbtData any /* named:anonOptionalNbt */
+	Action   int32
+	NbtData  any /* named:anonOptionalNbt */
 }
 
 // S2CTradeList 由 trade_list 生成
 type S2CTradeList struct {
-	WindowId any /* named:ContainerID */
-	Trades []any
-	VillagerLevel int32
-	Experience int32
+	WindowId          any /* named:ContainerID */
+	Trades            []any
+	VillagerLevel     int32
+	Experience        int32
 	IsRegularVillager bool
-	CanRestock bool
+	CanRestock        bool
 }
 
 // S2CUnloadChunk 由 unload_chunk 生成
@@ -1372,23 +1372,23 @@ func DecodeS2CUnloadChunk(r *wire.Reader, v *S2CUnloadChunk) {
 
 // S2CUnlockRecipes 由 unlock_recipes 生成
 type S2CUnlockRecipes struct {
-	Action int32
-	CraftingBookOpen bool
-	FilteringCraftable bool
-	SmeltingBookOpen bool
-	FilteringSmeltable bool
-	BlastFurnaceOpen bool
+	Action                int32
+	CraftingBookOpen      bool
+	FilteringCraftable    bool
+	SmeltingBookOpen      bool
+	FilteringSmeltable    bool
+	BlastFurnaceOpen      bool
 	FilteringBlastFurnace bool
-	SmokerBookOpen bool
-	FilteringSmoker bool
-	Recipes1 []string
-	Recipes2 any
+	SmokerBookOpen        bool
+	FilteringSmoker       bool
+	Recipes1              []string
+	Recipes2              any
 }
 
 // S2CUpdateHealth 由 update_health 生成
 type S2CUpdateHealth struct {
-	Health float32
-	Food int32
+	Health         float32
+	Food           int32
 	FoodSaturation float32
 }
 
@@ -1408,14 +1408,14 @@ func DecodeS2CUpdateHealth(r *wire.Reader, v *S2CUpdateHealth) {
 
 // S2CUpdateLight 由 update_light 生成
 type S2CUpdateLight struct {
-	ChunkX int32
-	ChunkZ int32
-	SkyLightMask []int64
-	BlockLightMask []int64
-	EmptySkyLightMask []int64
+	ChunkX              int32
+	ChunkZ              int32
+	SkyLightMask        []int64
+	BlockLightMask      []int64
+	EmptySkyLightMask   []int64
 	EmptyBlockLightMask []int64
-	SkyLight [][]byte
-	BlockLight [][]byte
+	SkyLight            [][]byte
+	BlockLight          [][]byte
 }
 
 // EncodeS2CUpdateLight 静态编码（字节级与解释器对拍锁定）
@@ -1500,7 +1500,7 @@ func DecodeS2CUpdateLight(r *wire.Reader, v *S2CUpdateLight) {
 
 // S2CUpdateTime 由 update_time 生成
 type S2CUpdateTime struct {
-	Age int64
+	Age  int64
 	Time int64
 }
 
@@ -1551,10 +1551,10 @@ func DecodeS2CUpdateViewPosition(r *wire.Reader, v *S2CUpdateViewPosition) {
 
 // S2CVehicleMove 由 vehicle_move 生成
 type S2CVehicleMove struct {
-	X float64
-	Y float64
-	Z float64
-	Yaw float32
+	X     float64
+	Y     float64
+	Z     float64
+	Yaw   float32
 	Pitch float32
 }
 
@@ -1578,9 +1578,9 @@ func DecodeS2CVehicleMove(r *wire.Reader, v *S2CVehicleMove) {
 
 // S2CWindowItems 由 window_items 生成
 type S2CWindowItems struct {
-	WindowId any /* named:ContainerID */
-	StateId int32
-	Items []any
+	WindowId    any /* named:ContainerID */
+	StateId     int32
+	Items       []any
 	CarriedItem any /* named:Slot */
 }
 
@@ -1606,7 +1606,7 @@ func DecodeS2CWorldBorderCenter(r *wire.Reader, v *S2CWorldBorderCenter) {
 type S2CWorldBorderLerpSize struct {
 	OldDiameter float64
 	NewDiameter float64
-	Speed int32
+	Speed       int32
 }
 
 // EncodeS2CWorldBorderLerpSize 静态编码（字节级与解释器对拍锁定）
@@ -1672,22 +1672,22 @@ func DecodeS2CWorldBorderWarningReach(r *wire.Reader, v *S2CWorldBorderWarningRe
 type S2CWorldEvent struct {
 	EffectId int32
 	Location any /* named:position */
-	Data int32
-	Global bool
+	Data     int32
+	Global   bool
 }
 
 // S2CWorldParticles 由 world_particles 生成
 type S2CWorldParticles struct {
-	LongDistance bool
-	X float64
-	Y float64
-	Z float64
-	OffsetX float32
-	OffsetY float32
-	OffsetZ float32
+	LongDistance   bool
+	X              float64
+	Y              float64
+	Z              float64
+	OffsetX        float32
+	OffsetY        float32
+	OffsetZ        float32
 	VelocityOffset float32
-	Amount int32
-	Particle any /* named:Particle */
+	Amount         int32
+	Particle       any /* named:Particle */
 }
 
 // C2SAbilities 由 abilities 生成
@@ -1708,7 +1708,7 @@ func DecodeC2SAbilities(r *wire.Reader, v *C2SAbilities) {
 // C2SAdvancementTab 由 advancement_tab 生成
 type C2SAdvancementTab struct {
 	Action int32
-	TabId any
+	TabId  any
 }
 
 // C2SArmAnimation 由 arm_animation 生成
@@ -1728,22 +1728,22 @@ func DecodeC2SArmAnimation(r *wire.Reader, v *C2SArmAnimation) {
 
 // C2SBlockDig 由 block_dig 生成
 type C2SBlockDig struct {
-	Status int32
+	Status   int32
 	Location any /* named:position */
-	Face int8
+	Face     int8
 	Sequence int32
 }
 
 // C2SBlockPlace 由 block_place 生成
 type C2SBlockPlace struct {
-	Hand int32
-	Location any /* named:position */
-	Direction int32
-	CursorX float32
-	CursorY float32
-	CursorZ float32
+	Hand        int32
+	Location    any /* named:position */
+	Direction   int32
+	CursorX     float32
+	CursorY     float32
+	CursorZ     float32
 	InsideBlock bool
-	Sequence int32
+	Sequence    int32
 }
 
 // C2SChatCommand 由 chat_command 生成
@@ -1763,30 +1763,30 @@ func DecodeC2SChatCommand(r *wire.Reader, v *C2SChatCommand) {
 
 // C2SChatCommandSigned 由 chat_command_signed 生成
 type C2SChatCommandSigned struct {
-	Command string
-	Timestamp int64
-	Salt int64
+	Command            string
+	Timestamp          int64
+	Salt               int64
 	ArgumentSignatures []any
-	MessageCount int32
-	Acknowledged any
+	MessageCount       int32
+	Acknowledged       any
 }
 
 // C2SChatMessage 由 chat_message 生成
 type C2SChatMessage struct {
-	Message string
-	Timestamp int64
-	Salt int64
-	Signature any /* option */
-	Offset int32
+	Message      string
+	Timestamp    int64
+	Salt         int64
+	Signature    any /* option */
+	Offset       int32
 	Acknowledged any
 }
 
 // C2SChatSessionUpdate 由 chat_session_update 生成
 type C2SChatSessionUpdate struct {
 	SessionUUID [16]byte
-	ExpireTime int64
-	PublicKey any /* named:ByteArray */
-	Signature any /* named:ByteArray */
+	ExpireTime  int64
+	PublicKey   any /* named:ByteArray */
+	Signature   any /* named:ByteArray */
 }
 
 // C2SChunkBatchReceived 由 chunk_batch_received 生成
@@ -1829,14 +1829,14 @@ func DecodeC2SConfigurationAcknowledged(r *wire.Reader, v *C2SConfigurationAckno
 // C2SCraftRecipeRequest 由 craft_recipe_request 生成
 type C2SCraftRecipeRequest struct {
 	WindowId any /* named:ContainerID */
-	Recipe string
-	MakeAll bool
+	Recipe   string
+	MakeAll  bool
 }
 
 // C2SCustomPayload 由 custom_payload 生成
 type C2SCustomPayload struct {
 	Channel string
-	Data []byte
+	Data    []byte
 }
 
 // C2SDebugSampleSubscription 由 debug_sample_subscription 生成
@@ -1871,7 +1871,7 @@ func DecodeC2SDisplayedRecipe(r *wire.Reader, v *C2SDisplayedRecipe) {
 
 // C2SEditBook 由 edit_book 生成
 type C2SEditBook struct {
-	Hand int32
+	Hand  int32
 	Pages []string
 	Title *string
 }
@@ -1907,14 +1907,14 @@ func DecodeC2SEditBook(r *wire.Reader, v *C2SEditBook) {
 
 // C2SEnchantItem 由 enchant_item 生成
 type C2SEnchantItem struct {
-	WindowId any /* named:ContainerID */
+	WindowId    any /* named:ContainerID */
 	Enchantment int32
 }
 
 // C2SEntityAction 由 entity_action 生成
 type C2SEntityAction struct {
-	EntityId int32
-	ActionId any
+	EntityId  int32
+	ActionId  any
 	JumpBoost int32
 }
 
@@ -1935,8 +1935,8 @@ func DecodeC2SFlying(r *wire.Reader, v *C2SFlying) {
 
 // C2SGenerateStructure 由 generate_structure 生成
 type C2SGenerateStructure struct {
-	Location any /* named:position */
-	Levels int32
+	Location    any /* named:position */
+	Levels      int32
 	KeepJigsaws bool
 }
 
@@ -1987,8 +1987,8 @@ func DecodeC2SLockDifficulty(r *wire.Reader, v *C2SLockDifficulty) {
 
 // C2SLook 由 look 生成
 type C2SLook struct {
-	Yaw float32
-	Pitch float32
+	Yaw      float32
+	Pitch    float32
 	OnGround bool
 }
 
@@ -2083,9 +2083,9 @@ func DecodeC2SPong(r *wire.Reader, v *C2SPong) {
 
 // C2SPosition 由 position 生成
 type C2SPosition struct {
-	X float64
-	Y float64
-	Z float64
+	X        float64
+	Y        float64
+	Z        float64
 	OnGround bool
 }
 
@@ -2107,11 +2107,11 @@ func DecodeC2SPosition(r *wire.Reader, v *C2SPosition) {
 
 // C2SPositionLook 由 position_look 生成
 type C2SPositionLook struct {
-	X float64
-	Y float64
-	Z float64
-	Yaw float32
-	Pitch float32
+	X        float64
+	Y        float64
+	Z        float64
+	Yaw      float32
+	Pitch    float32
 	OnGround bool
 }
 
@@ -2138,13 +2138,13 @@ func DecodeC2SPositionLook(r *wire.Reader, v *C2SPositionLook) {
 // C2SQueryBlockNbt 由 query_block_nbt 生成
 type C2SQueryBlockNbt struct {
 	TransactionId int32
-	Location any /* named:position */
+	Location      any /* named:position */
 }
 
 // C2SQueryEntityNbt 由 query_entity_nbt 生成
 type C2SQueryEntityNbt struct {
 	TransactionId int32
-	EntityId int32
+	EntityId      int32
 }
 
 // EncodeC2SQueryEntityNbt 静态编码（字节级与解释器对拍锁定）
@@ -2161,8 +2161,8 @@ func DecodeC2SQueryEntityNbt(r *wire.Reader, v *C2SQueryEntityNbt) {
 
 // C2SRecipeBook 由 recipe_book 生成
 type C2SRecipeBook struct {
-	BookId int32
-	BookOpen bool
+	BookId       int32
+	BookOpen     bool
 	FilterActive bool
 }
 
@@ -2182,7 +2182,7 @@ func DecodeC2SRecipeBook(r *wire.Reader, v *C2SRecipeBook) {
 
 // C2SResourcePackReceive 由 resource_pack_receive 生成
 type C2SResourcePackReceive struct {
-	Uuid [16]byte
+	Uuid   [16]byte
 	Result int32
 }
 
@@ -2215,7 +2215,7 @@ func DecodeC2SSelectTrade(r *wire.Reader, v *C2SSelectTrade) {
 
 // C2SSetBeaconEffect 由 set_beacon_effect 生成
 type C2SSetBeaconEffect struct {
-	PrimaryEffect *int32
+	PrimaryEffect   *int32
 	SecondaryEffect *int32
 }
 
@@ -2258,9 +2258,9 @@ type C2SSetDifficulty struct {
 
 // C2SSetSlotState 由 set_slot_state 生成
 type C2SSetSlotState struct {
-	SlotId int32
+	SlotId   int32
 	WindowId int32
-	State bool
+	State    bool
 }
 
 // EncodeC2SSetSlotState 静态编码（字节级与解释器对拍锁定）
@@ -2294,7 +2294,7 @@ func DecodeC2SSpectate(r *wire.Reader, v *C2SSpectate) {
 
 // C2SSteerBoat 由 steer_boat 生成
 type C2SSteerBoat struct {
-	LeftPaddle bool
+	LeftPaddle  bool
 	RightPaddle bool
 }
 
@@ -2313,8 +2313,8 @@ func DecodeC2SSteerBoat(r *wire.Reader, v *C2SSteerBoat) {
 // C2SSteerVehicle 由 steer_vehicle 生成
 type C2SSteerVehicle struct {
 	Sideways float32
-	Forward float32
-	Jump byte
+	Forward  float32
+	Jump     byte
 }
 
 // EncodeC2SSteerVehicle 静态编码（字节级与解释器对拍锁定）
@@ -2334,7 +2334,7 @@ func DecodeC2SSteerVehicle(r *wire.Reader, v *C2SSteerVehicle) {
 // C2STabComplete 由 tab_complete 生成
 type C2STabComplete struct {
 	TransactionId int32
-	Text string
+	Text          string
 }
 
 // EncodeC2STabComplete 静态编码（字节级与解释器对拍锁定）
@@ -2367,15 +2367,15 @@ func DecodeC2STeleportConfirm(r *wire.Reader, v *C2STeleportConfirm) {
 // C2SUpdateCommandBlock 由 update_command_block 生成
 type C2SUpdateCommandBlock struct {
 	Location any /* named:position */
-	Command string
-	Mode int32
-	Flags byte
+	Command  string
+	Mode     int32
+	Flags    byte
 }
 
 // C2SUpdateCommandBlockMinecart 由 update_command_block_minecart 生成
 type C2SUpdateCommandBlockMinecart struct {
-	EntityId int32
-	Command string
+	EntityId    int32
+	Command     string
 	TrackOutput bool
 }
 
@@ -2395,70 +2395,70 @@ func DecodeC2SUpdateCommandBlockMinecart(r *wire.Reader, v *C2SUpdateCommandBloc
 
 // C2SUpdateJigsawBlock 由 update_jigsaw_block 生成
 type C2SUpdateJigsawBlock struct {
-	Location any /* named:position */
-	Name string
-	Target string
-	Pool string
-	FinalState string
-	JointType string
+	Location          any /* named:position */
+	Name              string
+	Target            string
+	Pool              string
+	FinalState        string
+	JointType         string
 	SelectionPriority int32
 	PlacementPriority int32
 }
 
 // C2SUpdateSign 由 update_sign 生成
 type C2SUpdateSign struct {
-	Location any /* named:position */
+	Location    any /* named:position */
 	IsFrontText bool
-	Text1 string
-	Text2 string
-	Text3 string
-	Text4 string
+	Text1       string
+	Text2       string
+	Text3       string
+	Text4       string
 }
 
 // C2SUpdateStructureBlock 由 update_structure_block 生成
 type C2SUpdateStructureBlock struct {
-	Location any /* named:position */
-	Action int32
-	Mode int32
-	Name string
-	OffsetX int8
-	OffsetY int8
-	OffsetZ int8
-	SizeX int8
-	SizeY int8
-	SizeZ int8
-	Mirror int32
-	Rotation int32
-	Metadata string
+	Location  any /* named:position */
+	Action    int32
+	Mode      int32
+	Name      string
+	OffsetX   int8
+	OffsetY   int8
+	OffsetZ   int8
+	SizeX     int8
+	SizeY     int8
+	SizeZ     int8
+	Mirror    int32
+	Rotation  int32
+	Metadata  string
 	Integrity float32
-	Seed int32
-	Flags byte
+	Seed      int32
+	Flags     byte
 }
 
 // C2SUseEntity 由 use_entity 生成
 type C2SUseEntity struct {
-	Target int32
-	Mouse int32
-	X any
-	Y any
-	Z any
-	Hand any
+	Target   int32
+	Mouse    int32
+	X        any
+	Y        any
+	Z        any
+	Hand     any
 	Sneaking bool
 }
 
 // C2SUseItem 由 use_item 生成
 type C2SUseItem struct {
-	Hand int32
+	Hand     int32
 	Sequence int32
 	Rotation any /* named:vec2f */
 }
 
 // C2SVehicleMove 由 vehicle_move 生成
 type C2SVehicleMove struct {
-	X float64
-	Y float64
-	Z float64
-	Yaw float32
+	X     float64
+	Y     float64
+	Z     float64
+	Yaw   float32
 	Pitch float32
 }
 
@@ -2482,13 +2482,13 @@ func DecodeC2SVehicleMove(r *wire.Reader, v *C2SVehicleMove) {
 
 // C2SWindowClick 由 window_click 生成
 type C2SWindowClick struct {
-	WindowId any /* named:ContainerID */
-	StateId int32
-	Slot int16
-	MouseButton int8
-	Mode int32
+	WindowId     any /* named:ContainerID */
+	StateId      int32
+	Slot         int16
+	MouseButton  int8
+	Mode         int32
 	ChangedSlots []any
-	CursorItem any /* named:Slot */
+	CursorItem   any /* named:Slot */
 }
 
 // Codecs 键 "dir/name"（dir 为 toClient/toServer）。
@@ -2590,8 +2590,12 @@ var Codecs = map[string]genproto.SimpleCodec{
 		Encode: func(w *wire.Writer, v any) { EncodeS2CResetScore(w, v.(*S2CResetScore)) },
 		Decode: func(r *wire.Reader, v any) { DecodeS2CResetScore(r, v.(*S2CResetScore)) }},
 	"toClient/scoreboard_display_objective": {ID: 87, New: func() any { return &S2CScoreboardDisplayObjective{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CScoreboardDisplayObjective(w, v.(*S2CScoreboardDisplayObjective)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CScoreboardDisplayObjective(r, v.(*S2CScoreboardDisplayObjective)) }},
+		Encode: func(w *wire.Writer, v any) {
+			EncodeS2CScoreboardDisplayObjective(w, v.(*S2CScoreboardDisplayObjective))
+		},
+		Decode: func(r *wire.Reader, v any) {
+			DecodeS2CScoreboardDisplayObjective(r, v.(*S2CScoreboardDisplayObjective))
+		}},
 	"toClient/select_advancement_tab": {ID: 74, New: func() any { return &S2CSelectAdvancementTab{} },
 		Encode: func(w *wire.Writer, v any) { EncodeS2CSelectAdvancementTab(w, v.(*S2CSelectAdvancementTab)) },
 		Decode: func(r *wire.Reader, v any) { DecodeS2CSelectAdvancementTab(r, v.(*S2CSelectAdvancementTab)) }},
@@ -2752,8 +2756,12 @@ var Codecs = map[string]genproto.SimpleCodec{
 		Encode: func(w *wire.Writer, v any) { EncodeC2STeleportConfirm(w, v.(*C2STeleportConfirm)) },
 		Decode: func(r *wire.Reader, v any) { DecodeC2STeleportConfirm(r, v.(*C2STeleportConfirm)) }},
 	"toServer/update_command_block_minecart": {ID: 49, New: func() any { return &C2SUpdateCommandBlockMinecart{} },
-		Encode: func(w *wire.Writer, v any) { EncodeC2SUpdateCommandBlockMinecart(w, v.(*C2SUpdateCommandBlockMinecart)) },
-		Decode: func(r *wire.Reader, v any) { DecodeC2SUpdateCommandBlockMinecart(r, v.(*C2SUpdateCommandBlockMinecart)) }},
+		Encode: func(w *wire.Writer, v any) {
+			EncodeC2SUpdateCommandBlockMinecart(w, v.(*C2SUpdateCommandBlockMinecart))
+		},
+		Decode: func(r *wire.Reader, v any) {
+			DecodeC2SUpdateCommandBlockMinecart(r, v.(*C2SUpdateCommandBlockMinecart))
+		}},
 	"toServer/vehicle_move": {ID: 30, New: func() any { return &C2SVehicleMove{} },
 		Encode: func(w *wire.Writer, v any) { EncodeC2SVehicleMove(w, v.(*C2SVehicleMove)) },
 		Decode: func(r *wire.Reader, v any) { DecodeC2SVehicleMove(r, v.(*C2SVehicleMove)) }},

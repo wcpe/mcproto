@@ -19,12 +19,14 @@ type MockServer struct {
 	// Forge 模拟 FML3 握手：登录态发 S2CModList 并验证客户端应答。
 	Forge bool
 	// OnlineMode 模拟正版验证：RSA 加密请求、校验应答、AES/CFB8 密文。
-	// 协议布局按 763 钉版（无 shouldAuthenticate 字段）。
+	// 仅模拟仍使用传统验证器的协议，测试不访问外部会话服务。
 	OnlineMode bool
 	// Configuration 模拟普通 Paper/Folia 的 configuration 阶段：
 	// 764+ 登录成功后下发 finish_configuration，不主动发 Forge/NeoForge 握手。
 	// 用于验证 mod 客户端画像对 vanilla 服务端的兼容，而非模拟 mod 服务端。
 	Configuration bool
+	// KnownPacks 要求客户端先应答数据包清单，再完成配置。
+	KnownPacks bool
 	// OnSessionJoin 客户端完成 session join 时回调 serverId 哈希
 	// （假服务器在此替代 Mojang session server 的角色）。
 	OnSessionJoin func(serverHash string)
@@ -32,7 +34,7 @@ type MockServer struct {
 	OnForgeValidation func(conn net.Conn, pass bool, detail string)
 	// ModContent 模拟 mock mod 内容流量：play 态向客户端发
 	// testmod:sync ping（custom_payload 字节手工构造），验证 pong 应答。
-	// 包 id 按协议 763（1.20.1）手工钉死——与 keepalive 0x23 同款纪律。
+	// 由独立的对端编号表选择包号。
 	ModContent bool
 	// OnModValidation mod 内容验证结果回调。
 	OnModValidation func(conn net.Conn, pass bool, detail string)
@@ -101,14 +103,14 @@ func (s *MockServer) handle(c net.Conn) {
 		return
 	}
 	protocol := protocolFromHandshake(handshake)
-	if s.Configuration && (protocol < 763 || protocol > 774) {
+	if _, ok := playProtocols[protocol]; !ok {
 		return
 	}
 	if _, err := readFrame(c); err != nil { // login start
 		return
 	}
 	if s.OnlineMode {
-		encrypted := s.doEncryption(c)
+		encrypted := s.doEncryption(c, protocol)
 		if encrypted == nil {
 			return
 		}
@@ -119,16 +121,29 @@ func (s *MockServer) handle(c net.Conn) {
 			return
 		}
 	}
-	// login success 0x02: uuid + username + properties count 0
-	var body []byte
-	body = append(body, 0x02)
-	body = append(body, make([]byte, 16)...)
+	// login success 前缀从字符串 UUID 切换到原始 16 字节，后缀按版本逐项出现。
+	body := []byte{2}
+	if protocol < 735 {
+		uuid := "00000000-0000-0000-0000-000000000000"
+		if protocol == 4 {
+			uuid = "00000000000000000000000000000000"
+		}
+		body = append(appendVarint(body, len(uuid)), uuid...)
+	} else {
+		body = append(body, make([]byte, 16)...)
+	}
 	name := "mockbot"
-	body = appendVarint(body, len(name))
-	body = append(body, name...)
-	body = appendVarint(body, 0)
-	// 只有 1.20.5 至 1.21.1 的登录成功包带严格错误处理标记。
+	body = append(appendVarint(body, len(name)), name...)
+	if protocol >= 759 {
+		body = append(body, 0)
+	}
 	if protocol == 766 || protocol == 767 {
+		body = append(body, 0)
+	}
+	if protocol >= 776 {
+		body = append(body, make([]byte, 16)...)
+	}
+	if protocol >= 778 {
 		body = append(body, 0)
 	}
 	writeFrame(c, body)
@@ -163,7 +178,16 @@ func (s *MockServer) traverseConfiguration(c net.Conn, protocol int32) bool {
 	if protocol >= 766 {
 		finishID = 0x03
 	}
-	writeFrame(c, []byte{finishID})
+	awaitPacks := s.KnownPacks && protocol >= 766
+	if awaitPacks {
+		packs := byte(14)
+		if protocol >= 777 {
+			packs = 15
+		}
+		writeFrame(c, []byte{packs, 0})
+	} else {
+		writeFrame(c, []byte{finishID})
+	}
 	for {
 		frame, err := readFrame(c)
 		if err != nil || len(frame) == 0 {
@@ -172,7 +196,18 @@ func (s *MockServer) traverseConfiguration(c net.Conn, protocol int32) bool {
 		if s.OnConfigurationFrame != nil {
 			s.OnConfigurationFrame(c, frame)
 		}
+		if awaitPacks && frame[0] == 7 {
+			if len(frame) != 2 || frame[1] != 0 {
+				return false
+			}
+			awaitPacks = false
+			writeFrame(c, []byte{finishID})
+			continue
+		}
 		if frame[0] == finishID {
+			if awaitPacks {
+				return false
+			}
 			return len(frame) == 1
 		}
 	}
@@ -198,21 +233,15 @@ func (s *MockServer) doForgeHandshake(c net.Conn) bool {
 	return true
 }
 
-// playKeepAliveID 独立于客户端注册表，防止现代协议误收 763 版心跳包。
-func playKeepAliveID(protocol int32) byte {
+func keepAliveFrame(protocol int32, now int64) []byte {
+	body := []byte{playProtocols[protocol].keepAlive}
 	switch {
-	case protocol >= 773:
-		return 0x2b
-	case protocol >= 770:
-		return 0x26
-	case protocol >= 768:
-		return 0x27
-	case protocol >= 766:
-		return 0x26
-	case protocol >= 764:
-		return 0x24
+	case protocol <= 5:
+		return binary.BigEndian.AppendUint32(body, uint32(now))
+	case protocol < 340:
+		return appendVarint(body, int(now&0x7fffffff))
 	default:
-		return 0x23
+		return binary.BigEndian.AppendUint64(body, uint64(now))
 	}
 }
 
@@ -243,7 +272,7 @@ func (s *MockServer) loop(c net.Conn, protocol int32) {
 	var modTimer *time.Timer
 	var modTimeout <-chan time.Time
 	if s.ModContent {
-		modPing = sendTestmodPing(c, 1)
+		modPing = sendTestmodPing(c, protocol, 1)
 		modTimer = time.NewTimer(3 * time.Second)
 		modTimeout = modTimer.C
 		defer modTimer.Stop()
@@ -280,11 +309,7 @@ func (s *MockServer) loop(c net.Conn, protocol int32) {
 			modPing = nil
 			modTimeout = nil
 		case <-ka.C:
-			kb := []byte{playKeepAliveID(protocol)}
-			var v [8]byte
-			binary.BigEndian.PutUint64(v[:], uint64(time.Now().UnixMilli()))
-			kb = append(kb, v[:]...)
-			writeFrame(c, kb)
+			writeFrame(c, keepAliveFrame(protocol, time.Now().UnixMilli()))
 		default:
 			if noiseTick != nil {
 				select {
@@ -308,18 +333,13 @@ func (s *MockServer) loop(c net.Conn, protocol int32) {
 // TestmodSyncChannel mock mod 内容通道名。
 const TestmodSyncChannel = "testmod:sync"
 
-// 763 play 态 custom_payload 包 id（手工钉死，与 keepalive 同款纪律）：
-const (
-	clientboundCustomPayload763 = 0x17
-	serverboundCustomPayload763 = 0x0d
-)
-
 type modPingExpect struct {
-	id int
-	ts int64
+	protocol int32
+	id       int
+	ts       int64
 }
 
-func sendTestmodPing(c net.Conn, pingID int) *modPingExpect {
+func sendTestmodPing(c net.Conn, protocol int32, pingID int) *modPingExpect {
 	ts := time.Now().UnixMilli()
 	payload := appendVarint(nil, 1) // msgType ping
 	payload = appendVarint(payload, pingID)
@@ -327,18 +347,21 @@ func sendTestmodPing(c net.Conn, pingID int) *modPingExpect {
 	binary.BigEndian.PutUint64(v[:], uint64(ts))
 	payload = append(payload, v[:]...)
 	// custom_payload 包体：id + string(channel) + opaque data
-	body := []byte{clientboundCustomPayload763}
+	body := []byte{playProtocols[protocol].payload}
 	body = appendVarint(body, len(TestmodSyncChannel))
 	body = append(body, TestmodSyncChannel...)
+	if protocol <= 5 {
+		body = binary.BigEndian.AppendUint16(body, uint16(len(payload)))
+	}
 	body = append(body, payload...)
 	writeFrame(c, body)
-	return &modPingExpect{id: pingID, ts: ts}
+	return &modPingExpect{protocol: protocol, id: pingID, ts: ts}
 }
 
 // validateTestmodPong 校验一帧是否为期望的 pong。
 // done=false 表示该帧与本协议无关（其他流量），继续等待。
 func validateTestmodPong(frame []byte, expect *modPingExpect) (pass bool, detail string, done bool) {
-	if len(frame) < 2 || frame[0] != serverboundCustomPayload763 {
+	if len(frame) < 2 || frame[0] != playProtocols[expect.protocol].payloadReply {
 		return false, "", false
 	}
 	rest := frame[1:]
@@ -351,6 +374,12 @@ func validateTestmodPong(frame []byte, expect *modPingExpect) (pass bool, detail
 		return false, "", false // 其他通道流量（register/brand 等）与本协议无关
 	}
 	data := rest[n+chLen:]
+	if expect.protocol <= 5 {
+		if len(data) < 2 || int(binary.BigEndian.Uint16(data)) != len(data)-2 {
+			return false, "插件消息长度无效", true
+		}
+		data = data[2:]
+	}
 	msgType, m := consumeVarint(data)
 	if m <= 0 {
 		return false, "pong 负载为空或畸形", true

@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/wcpe/mcproto/internal/wire"
+	"github.com/wcpe/mcproto/profile"
 	"github.com/wcpe/mcproto/schema"
 )
 
@@ -59,8 +60,12 @@ type EntityEvent struct {
 	UUID                   [16]byte
 	Count                  int16
 
-	X, Y, Z             float64
-	DX, DY, DZ          int16
+	X, Y, Z    float64
+	DX, DY, DZ int16
+	// 26.3 起保留所有插值步。相对移动由 DeltaBlocks 汇总，绝对同步的坐标为最后一步。
+	RelativeSteps       []RelativeStep
+	PositionSteps       []PositionStep
+	StartImmediately    bool
 	Yaw, Pitch, HeadYaw float32
 	Velocity            [3]float64
 	Flags               uint32
@@ -81,6 +86,14 @@ type EntityEvent struct {
 
 // DeltaBlocks 将相对移动的三个有符号定点数转换为方块偏移，不推算目标绝对位置。
 func (e EntityEvent) DeltaBlocks() (x, y, z float64) {
+	if len(e.RelativeSteps) > 0 {
+		for _, step := range e.RelativeSteps {
+			x += float64(step.DX) / 4096
+			y += float64(step.DY) / 4096
+			z += float64(step.DZ) / 4096
+		}
+		return x, y, z
+	}
 	return float64(e.DX) / 4096, float64(e.DY) / 4096, float64(e.DZ) / 4096
 }
 
@@ -115,6 +128,21 @@ func (e *EntityEvent) read(v *VersionedConn, r *wire.Reader) error {
 	// 列表、状态、死亡和本地生命包不以 VarInt 实体编号开头。
 	switch e.Kind {
 	case EntityEventDestroy:
+		if e.Packet == "destroy_entity" {
+			e.EntityIDs = []int32{r.VarInt()}
+			return nil
+		}
+		if v.Protocol <= 5 {
+			count := int(int8(r.Byte()))
+			if count < 0 || count*4 != r.Remaining() {
+				return errInvalidEntity
+			}
+			e.EntityIDs = make([]int32, count)
+			for i := range e.EntityIDs {
+				e.EntityIDs[i] = r.Int32()
+			}
+			return nil
+		}
 		n := r.VarInt()
 		if n < 0 || int(n) > r.Remaining() {
 			return errInvalidEntity
@@ -142,27 +170,67 @@ func (e *EntityEvent) read(v *VersionedConn, r *wire.Reader) error {
 		return nil
 	case EntityEventDeath:
 		e.PlayerID = r.VarInt()
+		if v.Protocol < 763 {
+			e.EntityID = r.Int32()
+		}
 		return e.readDeathMessage(v, r)
 	case EntityEventHealth:
-		e.Health, e.Food, e.FoodSaturation = entityFloat32(r), r.VarInt(), entityFloat32(r)
+		e.Health = entityFloat32(r)
+		if v.Protocol <= 5 {
+			e.Food = int32(r.Int16())
+		} else {
+			e.Food = r.VarInt()
+		}
+		e.FoodSaturation = entityFloat32(r)
 		return nil
 	}
 
-	e.EntityID = r.VarInt()
+	f := profile.For(v.Protocol)
+	if e.Kind == EntityEventSpawn && v.Protocol < 759 {
+		return e.readLegacySpawn(v, r)
+	}
+	if v.Protocol <= 5 {
+		e.EntityID = r.Int32()
+	} else {
+		e.EntityID = r.VarInt()
+	}
 	switch e.Kind {
 	case EntityEventSpawn:
 		return e.readSpawn(v, r)
 	case EntityEventMove, EntityEventMoveLook, EntityEventLook:
 		if e.Kind != EntityEventLook {
-			e.DX, e.DY, e.DZ = r.Int16(), r.Int16(), r.Int16()
+			switch {
+			case f.FixedPoint:
+				// 旧版相对坐标每格 32 单位，转换为统一的 4096 单位仍在 int16 范围内。
+				e.DX, e.DY, e.DZ = int16(int8(r.Byte()))*128, int16(int8(r.Byte()))*128, int16(int8(r.Byte()))*128
+			case f.SteppedMovement:
+				if err := e.readRelativeSteps(v, r); err != nil {
+					return err
+				}
+			default:
+				e.DX, e.DY, e.DZ = r.Int16(), r.Int16(), r.Int16()
+			}
 		}
 		if e.Kind != EntityEventMove {
 			e.Yaw, e.Pitch = entityAngle(r), entityAngle(r)
 		}
-		e.OnGround = entityBool(r)
+		if v.Protocol > 5 && (!f.SteppedMovement || e.Kind == EntityEventLook) {
+			e.OnGround = entityBool(r)
+		}
 	case EntityEventHeadRotation:
 		e.HeadYaw = entityAngle(r)
 	case EntityEventTeleport, EntityEventPositionSync:
+		if f.FixedPoint {
+			e.X, e.Y, e.Z = float64(r.Int32())/32, float64(r.Int32())/32, float64(r.Int32())/32
+			e.Yaw, e.Pitch = entityAngle(r), entityAngle(r)
+			if v.Protocol > 5 {
+				e.OnGround = entityBool(r)
+			}
+			return nil
+		}
+		if f.SteppedMovement && e.Kind == EntityEventPositionSync {
+			return e.readPositionSteps(v, r)
+		}
 		e.readPosition(r)
 		if v.Protocol >= 768 {
 			e.Velocity = entityVector(r)
@@ -175,6 +243,13 @@ func (e *EntityEvent) read(v *VersionedConn, r *wire.Reader) error {
 		}
 		e.OnGround = entityBool(r)
 	case EntityEventMetadata:
+		if v.Protocol < 763 {
+			raw, err := schema.Read(v.Reg, schema.Native("entityMetadata"), r, nil)
+			if err != nil {
+				return err
+			}
+			return e.convertLegacyMetadata(v, raw)
+		}
 		return e.readMetadata(v, r)
 	case EntityEventHurt:
 		e.Yaw = entityFloat32(r)
@@ -296,7 +371,7 @@ func entityBool(r *wire.Reader) bool {
 
 func entityEventKind(name string) (EntityEventKind, bool) {
 	switch name {
-	case "spawn_entity", "named_entity_spawn", "spawn_entity_experience_orb":
+	case "spawn_entity", "spawn_entity_living", "named_entity_spawn", "spawn_entity_experience_orb":
 		return EntityEventSpawn, true
 	case "rel_entity_move":
 		return EntityEventMove, true
@@ -310,7 +385,7 @@ func entityEventKind(name string) (EntityEventKind, bool) {
 		return EntityEventTeleport, true
 	case "sync_entity_position":
 		return EntityEventPositionSync, true
-	case "entity_destroy":
+	case "entity_destroy", "destroy_entity":
 		return EntityEventDestroy, true
 	case "entity_metadata":
 		return EntityEventMetadata, true

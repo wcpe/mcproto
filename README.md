@@ -52,14 +52,16 @@ func main() {
 
 | 需要做什么 | 入口 |
 | --- | --- |
-| 选择协议 | [版本表](docs/protocol/new-version-onboarding.md#版本对照)覆盖 763 至 774 共 12 个协议号。`version.Resolve` 支持精确游戏版本和协议号 |
+| 选择协议 | [版本表](docs/protocol/new-version-onboarding.md#版本对照)列出当前源码的 54 个稀疏协议号和 86 个正式版，范围为 Java 1.7.2 至 26.4.1。v0.16.0 的范围仍为 763–774。`version.Resolve` 支持精确游戏版本和协议号 |
 | 登录和收发数据 | `session` 负责帧、压缩、登录和会话，支持离线模式以及通过在线认证回调完成 session join 和加密登录 |
 | 同步坐标和视角 | [移动与位置校正](docs/session/movement.md)说明相对标志、连续传送确认和地面状态上报 |
-| 处理配置阶段 | 763 登录后直接进入 play，764（1.20.2）起进入 configuration，766 起支持已知数据包选择 |
+| 处理配置阶段 | 763 及以前登录后直接进入 play，764（1.20.2）起进入 configuration，766 起支持已知数据包选择 |
 | 对接加载器与插件 | `modproto` 提供 Forge FML3、NeoForge 配置协商和 Fabric 通道管理。`session` 负责传输 `custom_payload` |
 | 实现协议工具 | `schema` 解释协议数据，`genproto` 提供静态生成的编解码器，[testkit](testkit/) 提供可编程的测试对端 |
 
 普通 Bukkit、Paper 或 Folia 可以接收品牌和通道宣告。加载器画像不安装模组，是否发生专属协商取决于服务端请求。要验证插件业务结果，请使用真实服务器和服务端断言。协议层的发送成功只说明客户端写入过程正常。
+
+`version.Releases()` 可列出所有正式版名称，`version.Describe` 返回能力和降级信息。请按[迁移说明](docs/protocol/new-version-onboarding.md#从旧版范围迁移)选择登录包表和确认格式。原版离线会话、加载器握手和插件业务验收分别记录。
 
 ## 文档与协作
 

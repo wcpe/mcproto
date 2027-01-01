@@ -10,10 +10,14 @@ import (
 )
 
 // TestGenerateAllVersions 生成管线全版本端到端验证：
-// 超越"编译通过"级的运行时验证——12 个内嵌版本逐一生成成功、
+// 超越"编译通过"级的运行时验证——manifest 中的内嵌版本逐一生成成功、
 // 量化静态可直译覆盖率（simple-native 包占比），覆盖率突降即回归。
 func TestGenerateAllVersions(t *testing.T) {
-	for proto := range data.GameVersion {
+	for _, spec := range data.VersionManifest() {
+		if !data.IsImported(spec.Protocol) {
+			continue
+		}
+		proto := spec.Protocol
 		raw, err := data.Protos.ReadFile(fmt.Sprintf("protos/%d.json", proto))
 		if err != nil {
 			t.Fatalf("读取 %d 失败: %v", proto, err)

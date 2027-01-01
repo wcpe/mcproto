@@ -8,7 +8,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/wcpe/mcproto/data"
 	"github.com/wcpe/mcproto/internal/wire"
+	"github.com/wcpe/mcproto/version"
 )
 
 // fakeLoginServer 实现最小协议应答：读握手与登录开始，按需下发
@@ -131,6 +133,22 @@ func TestOfflineLoginSuccess(t *testing.T) {
 	}
 }
 
+func TestLoginIDsFromRegistryUsesSemanticNames(t *testing.T) {
+	for _, protocol := range data.Versions {
+		reg, err := version.NewRegistry().Load(protocol)
+		if err != nil {
+			t.Fatalf("加载协议 %d 失败: %v", protocol, err)
+		}
+		ids, err := LoginIDsFromRegistry(reg, protocol)
+		if err != nil {
+			t.Fatalf("协议 %d 构造登录包 ID 失败: %v", protocol, err)
+		}
+		if ids.ClientboundSuccess < 0 || ids.ServerboundEncryptionResp < 0 || protocol >= 764 && ids.ServerboundAcknowledged < 0 {
+			t.Fatalf("协议 %d 登录包 ID 不完整: %+v", protocol, ids)
+		}
+	}
+}
+
 func TestServerDisconnectReason(t *testing.T) {
 	addr, stop := fakeLoginServer(t, func(c net.Conn, _ *wire.Reader, frames [][]byte) {
 		p := wire.NewWriterCap(64)
@@ -215,11 +233,17 @@ func writeLoginSuccess(c net.Conn, protocol int32, username string, uuid [16]byt
 	if protocol >= 766 && protocol <= 767 {
 		p.Bool(true)
 	}
+	if protocol >= 776 && protocol <= 779 {
+		p.Write(make([]byte, 16))
+	}
+	if protocol >= 778 && protocol <= 779 {
+		p.Byte(0)
+	}
 	writeRawFrame(c, p.Bytes())
 }
 
 func TestLoginSuccessParsesServerFields(t *testing.T) {
-	for _, proto := range []int32{763, 764, 766, 767, 768, 774} {
+	for _, proto := range []int32{763, 764, 766, 767, 768, 774, 775, 776, 777, 778, 779} {
 		t.Run(fmt.Sprint(proto), func(t *testing.T) {
 			uuid := [16]byte{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}
 			serverDone := make(chan struct{})
@@ -332,6 +356,66 @@ func TestReadLoginSuccessRejectsMalformed(t *testing.T) {
 	}
 	if _, err := readLoginSuccess(wire.NewReader(append(valid(768), 0)), 768); err == nil {
 		t.Fatal("768 额外 strictErrorHandling 应被拒绝")
+	}
+}
+
+func TestLoginProfileUsesHistoricalLayouts(t *testing.T) {
+	tests := []struct {
+		protocol int32
+		remain   int
+	}{
+		{protocol: 47, remain: 0},
+		{protocol: 758, remain: 0},
+		{protocol: 759, remain: 1},
+		{protocol: 760, remain: 2},
+		{protocol: 761, remain: 1},
+		{protocol: 763, remain: 1},
+		{protocol: 764, remain: 16},
+	}
+	for _, tc := range tests {
+		t.Run(fmt.Sprint(tc.protocol), func(t *testing.T) {
+			r := wire.NewReader(encodeLoginStart("Steve", LoginProfileFor(tc.protocol)))
+			if got := r.VarInt(); got != 0 {
+				t.Fatalf("login start id=%d", got)
+			}
+			if got := r.String(16); got != "Steve" {
+				t.Fatalf("username=%q", got)
+			}
+			if r.Err() != nil || !bytes.Equal(r.Rest(), make([]byte, tc.remain)) {
+				t.Fatalf("登录开始包应带 %d 个零字节", tc.remain)
+			}
+		})
+	}
+}
+
+func TestReadLoginSuccessHistoricalUUIDLayouts(t *testing.T) {
+	var uuid [16]byte
+	for i := range uuid {
+		uuid[i] = byte(i + 1)
+	}
+	stringFrame := wire.NewWriterCap(64)
+	stringFrame.String("01020304-0506-0708-090a-0b0c0d0e0f10")
+	stringFrame.String("Legacy")
+	legacy, err := readLoginSuccess(wire.NewReader(stringFrame.Bytes()), 47)
+	if err != nil || legacy.Username != "Legacy" || legacy.UUID != uuid {
+		t.Fatalf("旧版 login success=%+v err=%v", legacy, err)
+	}
+
+	rawFrame := wire.NewWriterCap(64)
+	rawFrame.Write(uuid[:])
+	rawFrame.String("Modern")
+	modern, err := readLoginSuccess(wire.NewReader(rawFrame.Bytes()), 756)
+	if err != nil || modern.Username != "Modern" || modern.UUID != uuid {
+		t.Fatalf("1.17 login success=%+v err=%v", modern, err)
+	}
+
+	propertyFrame := wire.NewWriterCap(64)
+	propertyFrame.Write(uuid[:])
+	propertyFrame.String("Current")
+	propertyFrame.VarInt(0)
+	current, err := readLoginSuccess(wire.NewReader(propertyFrame.Bytes()), 763)
+	if err != nil || current.Username != "Current" || current.UUID != uuid {
+		t.Fatalf("1.20 login success=%+v err=%v", current, err)
 	}
 }
 

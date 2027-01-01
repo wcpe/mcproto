@@ -1,76 +1,125 @@
-// Package e2e 真机端到端测试：连真实服务端验证协议栈。
-// 默认跳过——需要环境变量注入目标，任何机器可复测：
-//
-//	MCPROTO_E2E_ADDR=127.0.0.1:25565 MCPROTO_E2E_USERNAME=ProbeBot go test ./e2e/
-//
-// 服务器要求：离线模式（online-mode=false），1.20.1(763)。
+// Package e2e 使用环境变量指定的原版离线服务端验证真实协议交互。
+// 不提供 MCPROTO_E2E_ADDR 时不会发起连接。
 package e2e
 
 import (
+	"net"
 	"os"
+	"strconv"
 	"testing"
 	"time"
 
 	"github.com/wcpe/mcproto/session"
+	"github.com/wcpe/mcproto/version"
 )
 
-func target(t *testing.T) (string, string) {
-	t.Helper()
+func TestRealServerLoginAndKeepalive(t *testing.T) {
 	addr := os.Getenv("MCPROTO_E2E_ADDR")
-	user := os.Getenv("MCPROTO_E2E_USERNAME")
 	if addr == "" {
-		t.Skip("未注入 MCPROTO_E2E_ADDR，跳过真机测试")
+		t.Skip("未设置真服地址")
 	}
+	user := os.Getenv("MCPROTO_E2E_USERNAME")
 	if user == "" {
 		user = "ProtoProbe"
 	}
-	return addr, user
-}
-
-func TestRealServerLoginAndKeepalive(t *testing.T) {
-	addr, user := target(t)
+	game := os.Getenv("MCPROTO_E2E_VERSION")
+	if game == "" {
+		game = "1.20.1"
+	}
+	p, ok := version.Resolve(game)
+	if !ok {
+		t.Fatal("未知正式版")
+	}
+	host, number, err := net.SplitHostPort(addr)
+	if err != nil {
+		t.Fatal("地址格式错误")
+	}
+	port, err := strconv.ParseUint(number, 10, 16)
+	if err != nil || port == 0 {
+		t.Fatal("端口无效")
+	}
+	r, err := version.NewRegistry().Load(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids, err := session.LoginIDsFromRegistry(r, p)
+	if err != nil {
+		t.Fatal(err)
+	}
 	c, err := session.Dial(addr, 5*time.Second, 64)
 	if err != nil {
-		t.Fatalf("连接失败: %v", err)
+		t.Fatal("无法连接目标服务端")
 	}
 	defer c.Close()
-
-	res, err := session.PerformHandshakeAndLogin(c, session.LoginRequest{
-		ProtocolVersion: 763,
-		Address:         "localhost",
-		Port:            25565,
-		Username:        user,
-	})
-	if err != nil {
-		t.Fatalf("登录失败: %v", err)
+	if err = c.SetReadDeadline(time.Now().Add(25 * time.Second)); err != nil {
+		t.Fatal(err)
 	}
-	t.Logf("登录成功: %s uuid=%x", res.Username, res.UUID[:4])
-
-	// 在线保持验证：play 读循环 30 秒，统计 keepalive 应答与传送确认
-	h := session.NewPlayHandler(c, session.IDs763())
-	teleported := make(chan struct{}, 1)
-	h.OnTeleport = func(x, y, z float64, id int32) {
-		t.Logf("服务器传送: (%.1f, %.1f, %.1f) id=%d", x, y, z, id)
-		select {
-		case teleported <- struct{}{}:
-		default:
+	req := session.LoginRequest{ProtocolVersion: p, Address: host, Port: uint16(port), Username: user, PacketIDs: &ids}
+	if _, err = session.PerformHandshakeAndLogin(c, req); err != nil {
+		t.Fatalf("协议 %d 登录失败", p)
+	}
+	v := session.NewVersionedConn(c, r, p)
+	caps, _ := version.Describe(p)
+	if caps.Layout.Configuration {
+		if err = v.SendClientInformation(3); err != nil {
+			t.Fatal(err)
+		}
+		if err = session.TraverseConfiguration(c, r, p, nil); err != nil {
+			t.Fatalf("协议 %d 配置失败", p)
 		}
 	}
-	readErr := make(chan error, 1)
-	go func() { readErr <- h.ReadLoop() }()
-
-	// 在线 30 秒：服务器 keepalive 周期内连接不应断开
-	timeout := time.After(30 * time.Second)
-	select {
-	case err := <-readErr:
-		t.Fatalf("在线保持失败，读循环提前退出: %v", err)
-	case <-timeout:
-		t.Log("30 秒在线保持成功")
+	if err = c.SetReadDeadline(time.Time{}); err != nil {
+		t.Fatal(err)
 	}
-	select {
-	case <-teleported:
-		t.Log("传送确认流程已验证")
-	default:
-		t.Log("警告：未收到传送包（取决于服务器行为，不判失败）")
+	var pose session.PlayerPose
+	spawned := false
+	v.OnCorrection = func(c session.PositionCorrection) error {
+		pose = c.Resolve(pose, p)
+		if err := v.ConfirmPosition(c.ID, pose); err != nil {
+			return err
+		}
+		if !spawned {
+			if _, ok := r.PacketID("play", "toServer", "player_loaded"); ok {
+				if err := v.PlayerLoaded(); err != nil {
+					return err
+				}
+			}
+			spawned = true
+		}
+		return nil
 	}
+	// 保留计时窗口内到达的全部帧，包括登录与配置切换时回吐的首批 play 数据。
+	deadline := time.Now().Add(30 * time.Second)
+	if err = c.SetReadDeadline(deadline); err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]byte, 65536)
+	heartbeats := 0
+	for time.Now().Before(deadline) {
+		frames, err := c.ReadPayload(buf)
+		if err != nil {
+			if timeout, ok := err.(net.Error); ok && timeout.Timeout() && !time.Now().Before(deadline) {
+				break
+			}
+			t.Fatalf("协议 %d 读循环提前结束", p)
+		}
+		for _, frame := range frames {
+			name, used, err := v.HandleFrame(frame)
+			if err != nil {
+				t.Fatalf("协议 %d 的 %s 分派失败", p, name)
+			}
+			if name == "login" && !caps.Layout.Configuration {
+				if err = v.SendClientInformation(3); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if name == "keep_alive" && used {
+				heartbeats++
+			}
+		}
+	}
+	if !spawned || heartbeats == 0 || c.Closed() {
+		t.Fatalf("协议 %d 未确认出生、保活或连接状态", p)
+	}
+	t.Logf("协议 %d 已确认出生，30 秒内应答 %d 次心跳", p, heartbeats)
 }

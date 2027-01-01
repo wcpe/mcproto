@@ -3,9 +3,12 @@ package session
 import (
 	"fmt"
 	"sync"
+	"sync/atomic"
+	"time"
 
 	"github.com/wcpe/mcproto/genproto"
 	"github.com/wcpe/mcproto/internal/wire"
+	"github.com/wcpe/mcproto/profile"
 	"github.com/wcpe/mcproto/schema"
 )
 
@@ -15,8 +18,11 @@ import (
 // 静态生成码替换解释器为逐包渐进优化路径，语义不变。
 type VersionedConn struct {
 	*Conn
-	Reg      *schema.Registry
-	Protocol int32
+	Reg       *schema.Registry
+	Protocol  int32
+	ownEntity atomic.Int32
+	// 首次位置基准由收包循环维护，后续传送不再等待。
+	firstPositionTick time.Time
 	// OnCorrection 接管原版传送校正，调用方在同一移动锁内解析相对位置并调用 ConfirmPosition。
 	// 未设置时保留 OnTeleport 的原始坐标通知与自动确认。
 	OnCorrection func(PositionCorrection) error
@@ -56,7 +62,7 @@ func (v *VersionedConn) SendPlay(name string, values map[string]any) error {
 	}
 	id, ok := v.Reg.PacketID("play", "toServer", name)
 	if !ok {
-		return fmt.Errorf("play.toServer 包 %s 在协议 %d 不存在", name, v.Protocol)
+		return fmt.Errorf("%w: play.toServer 包 %s 在协议 %d 不存在", profile.ErrUnsupported, name, v.Protocol)
 	}
 	if v.Protocol >= 768 && (name == "position" || name == "position_look" || name == "look" || name == "flying") {
 		if _, exists := values["flags"]; !exists {
@@ -303,7 +309,7 @@ func (v *VersionedConn) sendByID(state, dir string, id int32, name string, value
 		return fmt.Errorf("包类型 %s 未注册", name)
 	}
 	if err := schema.Write(v.Reg, ty, values, body, nil); err != nil {
-		return fmt.Errorf("包 %s 编码失败: %w", name, err)
+		return fmt.Errorf("协议 %d 的 %s.%s 包 %s 编码失败: %w", v.Protocol, state, dir, name, err)
 	}
 	return v.sendAt(v.Protocol, StatePlay, body.Bytes())
 }
@@ -331,7 +337,25 @@ func (v *VersionedConn) HandleFrame(payload []byte) (string, bool, error) {
 	}
 	switch name {
 	case "login", "respawn":
+		if profile.For(v.Protocol).TeleportPose {
+			v.firstPositionTick = time.Now().Add(time.Second / 20)
+		}
+		// 1.7 挥臂包需要发送自己的实体编号，保留原包给上层处理。
+		if name == "login" && v.Protocol <= 5 && r.Remaining() >= 4 {
+			peek := *r
+			v.ownEntity.Store(peek.Int32())
+		}
 		return name, false, v.observeWorldChange(name, r)
+	case "transaction":
+		// 旧版容器点击被拒绝后必须回执，否则服务端冻结同一窗口的后续交易。
+		window, action, accepted := r.Byte(), r.Int16(), r.Bool()
+		if r.Err() != nil || r.Remaining() != 0 {
+			return name, true, fmt.Errorf("协议 %d transaction 载荷无效", v.Protocol)
+		}
+		if accepted {
+			return name, false, nil
+		}
+		return name, true, v.SendPlay("transaction", map[string]any{"windowId": window, "action": action, "accepted": true})
 	case "custom_payload":
 		consumed, err := v.receivePayload(r)
 		return name, consumed, err
@@ -351,10 +375,22 @@ func (v *VersionedConn) HandleFrame(payload []byte) (string, bool, error) {
 		return name, true, fmt.Errorf("服务端断开连接: %s", readReasonText(v.Protocol, r))
 	case "ping", "keep_alive":
 		reply, size := "pong", 4
+		body := r.Rest()
 		if name == "keep_alive" {
 			reply, size = "keep_alive", 8
+			switch {
+			case v.Protocol <= 5:
+				size = 4
+			case v.Protocol < 340:
+				// 1.8 至 1.12.1 使用 VarInt，严格消费一个值并按原始字节回传。
+				_, n, err := wire.ReadVarInt(body)
+				if err != nil {
+					return name, true, fmt.Errorf("keep_alive 编码无效: %w", err)
+				}
+				size = n
+			}
 		}
-		if r.Remaining() != size {
+		if len(body) != size {
 			return name, true, fmt.Errorf("%s 载荷应为 %d 字节", name, size)
 		}
 		outID, ok := v.Reg.PacketID("play", "toServer", reply)
@@ -363,7 +399,7 @@ func (v *VersionedConn) HandleFrame(payload []byte) (string, bool, error) {
 		}
 		out := wire.NewWriterCap(size + 5)
 		out.VarInt(outID)
-		out.Write(r.Rest())
+		out.Write(body)
 		return name, true, v.sendAt(v.Protocol, StatePlay, out.Bytes())
 	case "chunk_batch_finished":
 		if count := r.VarInt(); r.Err() != nil || count < 0 || r.Remaining() != 0 {
@@ -377,7 +413,7 @@ func (v *VersionedConn) HandleFrame(payload []byte) (string, bool, error) {
 		}
 		return name, true, v.handleRotation(r)
 	case "position", "position_look":
-		ty, ok := v.Reg.LookupDir("play", "toClient", "packet_"+name)
+		ty, ok := v.Reg.PacketType("play", "toClient", name)
 		if !ok {
 			return name, true, fmt.Errorf("缺少下行传送包 %s", name)
 		}
@@ -386,14 +422,32 @@ func (v *VersionedConn) HandleFrame(payload []byte) (string, bool, error) {
 			return name, true, fmt.Errorf("传送包解析失败: %w", err)
 		}
 		m, ok := vals.(map[string]any)
-		if !ok || r.Err() != nil || r.Remaining() != 0 || m["teleportId"] == nil {
+		if !ok || r.Err() != nil || r.Remaining() != 0 || (v.Protocol >= 107 && m["teleportId"] == nil) {
 			return name, true, fmt.Errorf("传送包字段不完整或长度不符")
 		}
-		c := correctionFromFields(m)
-		if !c.validPosition() || !validAngles(c.Yaw, c.Pitch) || !finite(c.DX) || !finite(c.DY) || !finite(c.DZ) {
+		correction := correctionFromFields(m)
+		if !correction.validPosition() || !validAngles(correction.Yaw, correction.Pitch) || !finite(correction.DX) || !finite(correction.DY) || !finite(correction.DZ) {
 			return name, true, fmt.Errorf("位置校正包含非有限值")
 		}
-		return name, true, v.handlePosition(c)
+		// 26.3 起确认包会直接参与服务端的当拍位移计算。新世界在第一拍才初始化
+		// 基准坐标，提前确认会把整个出生坐标当成从原点开始的位移。
+		if !v.firstPositionTick.IsZero() {
+			delay := time.Until(v.firstPositionTick)
+			v.firstPositionTick = time.Time{}
+			if delay > 0 && v.Conn != nil {
+				timer := time.NewTimer(delay)
+				select {
+				case <-timer.C:
+				case <-v.done:
+					timer.Stop()
+					return name, true, v.writeFailure()
+				}
+			}
+		}
+		if profile.For(v.Protocol).Stance {
+			correction.Y -= legacyEyeHeight
+		}
+		return name, true, v.handlePosition(correction)
 	}
 	return name, false, nil
 }
@@ -439,7 +493,7 @@ func teleportIDOf(m map[string]any) int64 {
 // 帧层与解释器细节，消费方只面对语义值。
 // 返回值 nil+false 表示该包名无类型定义（版本缺包）。
 func (v *VersionedConn) DecodeClientbound(name string, body []byte) (map[string]any, bool, error) {
-	ty, ok := v.Reg.LookupDir("play", "toClient", "packet_"+name)
+	ty, ok := v.Reg.PacketType("play", "toClient", name)
 	if !ok {
 		return nil, false, nil
 	}

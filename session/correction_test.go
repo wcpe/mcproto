@@ -75,19 +75,34 @@ func TestCorrectionAndMovementAllVersions(t *testing.T) {
 			flags := byte(1 | 4 | 8)
 			pos, _ := v.Reg.PacketID("play", "toClient", "position")
 			input := []byte{byte(pos)}
+			id := int32(300)
+			if protocol < 107 {
+				id = 0
+			}
 			if protocol >= 768 {
 				raw.DX, raw.DY, raw.DZ = 3, 8, 7
 				expected.DX, expected.DY, expected.DZ = 3, 10, 7
 				input = appendPose(append(input, 0xac, 2), raw, true)
 				input = binary.BigEndian.AppendUint32(input, uint32(flags)|64)
+			} else if protocol <= 5 {
+				// 1.7 的末字节是落地标志，Y 是眼睛高度。
+				expected = raw
+				raw.Y += float64(float32(1.62))
+				input = append(appendPose(input, raw, false), 1)
 			} else {
-				input = append(appendPose(input, raw, false), flags, 0xac, 2)
+				input = append(appendPose(input, raw, false), flags)
+				if protocol >= 107 {
+					input = append(input, 0xac, 2)
+				}
+				if protocol >= 755 && protocol <= 761 {
+					input = append(input, 0)
+				}
 			}
 			called := false
 			v.OnCorrection = func(c PositionCorrection) error {
 				called = true
 				p := c.Resolve(old, protocol)
-				if c.ID != 300 || p != expected {
+				if c.ID != id || p != expected {
 					t.Fatalf("校正 %+v 结果 %+v", c, p)
 				}
 				return v.ConfirmPosition(c.ID, p)
@@ -107,7 +122,24 @@ func TestCorrectionAndMovementAllVersions(t *testing.T) {
 				bits = 3
 			}
 			move, _ := v.Reg.PacketID("play", "toServer", "position_look")
-			expectFrames(t, s, []byte{0, 0xac, 2}, append(appendPose([]byte{byte(move)}, expected, false), 0), append(appendPose([]byte{byte(move)}, expected, false), bits))
+			var frames [][]byte
+			if protocol >= 107 {
+				ack := []byte{0, 0xac, 2}
+				if protocol >= 777 {
+					ack = appendPose(ack, expected, false)
+				}
+				frames = append(frames, ack)
+			}
+			movement := appendPose([]byte{byte(move)}, expected, false)
+			if protocol <= 5 {
+				movement = append(binary.BigEndian.AppendUint64(movement[:17:17], math.Float64bits(raw.Y)), movement[17:]...)
+			}
+			n := len(movement)
+			if protocol < 777 {
+				frames = append(frames, append(movement[:n:n], 0))
+			}
+			frames = append(frames, append(movement[:n:n], bits))
+			expectFrames(t, s, frames...)
 		})
 	}
 }

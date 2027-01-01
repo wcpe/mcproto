@@ -5,10 +5,11 @@ import (
 	"net"
 	"testing"
 
+	"github.com/wcpe/mcproto/data"
 	"github.com/wcpe/mcproto/version"
 )
 
-// TestActionsMatrixAllProtocols 对 763-774 的每个主动作包执行真实
+// TestActionsMatrixAllProtocols 对全部稳定协议 的每个主动作包执行真实
 // 连接发送 + schema 回读，锁定动作层字段形态与版本差异。
 func TestActionsMatrixAllProtocols(t *testing.T) {
 	type actionCase struct {
@@ -16,13 +17,13 @@ func TestActionsMatrixAllProtocols(t *testing.T) {
 		packet string
 		send   func(*VersionedConn) error
 	}
-	for proto := int32(763); proto <= 774; proto++ {
+	for _, proto := range data.Versions {
 		reg, err := version.NewRegistry().Load(proto)
 		if err != nil {
 			t.Fatalf("装载协议 %d 失败: %v", proto, err)
 		}
 		recipe := any("minecraft:torch")
-		if proto >= 768 {
+		if proto >= 768 || proto < 393 {
 			recipe = int64(42)
 		}
 		cases := []actionCase{
@@ -87,14 +88,35 @@ func TestActionsMatrixAllProtocols(t *testing.T) {
 		}
 		for _, tc := range cases {
 			t.Run(fmt.Sprintf("%d_%s", proto, tc.label), func(t *testing.T) {
-				roundTripOutboundPlayReg(t, reg, proto, tc.packet, tc.send)
+				packet := tc.packet
+				switch {
+				case proto < 759 && (tc.label == "chat" || tc.label == "command"):
+					packet = "chat"
+				case proto >= 775 && tc.label == "attack":
+					packet = "attack"
+				case proto >= 777 && tc.label == "swing":
+					packet = "punch"
+				case proto < 107 && packet == "use_item":
+					packet = "block_place"
+				}
+				if _, ok := reg.PacketID("play", "toServer", packet); !ok || proto <= 5 && tc.label == "interact_at" {
+					vc := NewVersionedConn(nil, reg, proto)
+					if err := tc.send(vc); err == nil {
+						t.Fatalf("%d 不支持 %s 却未拒绝", proto, tc.label)
+					}
+					return
+				}
+				roundTripOutboundPlayReg(t, reg, proto, packet, tc.send)
 			})
 		}
 	}
 }
 
 func TestVehicleMoveGroundAllProtocols(t *testing.T) {
-	for proto := int32(763); proto <= 774; proto++ {
+	for _, proto := range data.Versions {
+		if proto < 107 {
+			continue
+		}
 		back := roundTripOutboundPlay(t, proto, "vehicle_move", func(vc *VersionedConn) error {
 			return vc.VehicleMoveWithGround(1.5, 64, -2.5, 90, 15, true)
 		})
@@ -110,23 +132,35 @@ func TestVehicleMoveGroundAllProtocols(t *testing.T) {
 }
 
 func TestEntityActionProtocolSemantics(t *testing.T) {
-	for proto := int32(763); proto <= 774; proto++ {
+	for _, proto := range data.Versions {
 		back := roundTripOutboundPlay(t, proto, "entity_action", func(vc *VersionedConn) error {
 			return vc.EntityAction(7, "start_sprinting")
 		})
+		if proto == 4 && back["actionId"] == int8(4) {
+			continue
+		}
 		if back["actionId"] != "start_sprinting" {
 			t.Errorf("%d start_sprinting 回读为 %#v", proto, back["actionId"])
 		}
 	}
-	for proto := int32(763); proto <= 770; proto++ {
+	for _, proto := range data.Versions {
+		if proto > 770 {
+			continue
+		}
 		back := roundTripOutboundPlay(t, proto, "entity_action", func(vc *VersionedConn) error {
 			return vc.EntityAction(7, "start_sneaking")
 		})
+		if proto == 4 && back["actionId"] == int8(1) {
+			continue
+		}
 		if back["actionId"] != "start_sneaking" {
 			t.Errorf("%d start_sneaking 回读为 %#v", proto, back["actionId"])
 		}
 	}
-	for proto := int32(771); proto <= 774; proto++ {
+	for _, proto := range data.Versions {
+		if proto < 771 {
+			continue
+		}
 		clientNet, serverNet := net.Pipe()
 		client := NewConn(clientNet, 8)
 		server := NewConn(serverNet, 8)

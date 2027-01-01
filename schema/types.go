@@ -62,6 +62,7 @@ func (*Option) typeNode() {}
 type Buffer struct {
 	CountType Type
 	Count     int64
+	CountExpr string // 字段引用长度（如旧版 chunk dataLength）
 }
 
 func (*Buffer) typeNode() {}
@@ -306,12 +307,23 @@ func ParseType(raw json.RawMessage) (Type, error) {
 	case "buffer":
 		var b struct {
 			CountType json.RawMessage `json:"countType"`
-			Count     int64           `json:"count"`
+			Count     json.RawMessage `json:"count"`
 		}
 		if err := json.Unmarshal(args, &b); err != nil {
 			return nil, err
 		}
-		out := &Buffer{Count: b.Count}
+		out := &Buffer{}
+		if len(b.Count) > 0 {
+			var num int64
+			if err := json.Unmarshal(b.Count, &num); err == nil {
+				out.Count = num
+			} else {
+				var ref string
+				if err := json.Unmarshal(b.Count, &ref); err == nil {
+					out.CountExpr = ref
+				}
+			}
+		}
 		if len(b.CountType) > 0 {
 			ct, err := ParseType(b.CountType)
 			if err != nil {

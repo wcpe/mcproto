@@ -44,6 +44,9 @@ func (v *VersionedConn) DecodeMessage(name string, body []byte, includeComponent
 	msg := Message{Packet: name}
 	var field string
 	switch name {
+	case "chat":
+		// 1.7–1.18 共用一类下行聊天，1.8 起才附送展示位置。
+		msg.Kind, field = MessageChat, "message"
 	case "player_chat":
 		msg.Kind, field = MessageChat, "unsignedChatContent"
 	case "profileless_chat":
@@ -58,7 +61,7 @@ func (v *VersionedConn) DecodeMessage(name string, body []byte, includeComponent
 	if v == nil || v.Reg == nil || len(body) == 0 || len(body) > 1<<20 {
 		return Message{}, true, errInvalidMessage
 	}
-	ty, ok := v.Reg.LookupDir("play", "toClient", "packet_"+name)
+	ty, ok := v.Reg.PacketType("play", "toClient", name)
 	if !ok {
 		return Message{}, true, errInvalidMessage
 	}
@@ -69,7 +72,25 @@ func (v *VersionedConn) DecodeMessage(name string, body []byte, includeComponent
 	if err != nil || !ok || r.Err() != nil || r.Remaining() != 0 {
 		return Message{}, true, errInvalidMessage
 	}
-	if name == "system_chat" {
+	if name == "chat" {
+		switch fields["position"] {
+		case nil, int8(0):
+		case int8(1):
+			msg.Kind = MessageSystem
+		case int8(2):
+			msg.Kind = MessageActionBar
+		default:
+			return Message{}, true, errInvalidMessage
+		}
+	}
+	if name == "system_chat" && v.Protocol == 759 {
+		// 1.19 的 type 为聊天类型编号，1.19.1 起才使用叠加布尔值。
+		if id, ok := fields["type"].(int32); !ok || id < 0 {
+			return Message{}, true, errInvalidMessage
+		} else if id == 2 {
+			msg.Kind = MessageActionBar
+		}
+	} else if name == "system_chat" {
 		overlay, ok := fields["isActionBar"].(bool)
 		if !ok || body[len(body)-1] > 1 {
 			return Message{}, true, errInvalidMessage
@@ -80,7 +101,11 @@ func (v *VersionedConn) DecodeMessage(name string, body []byte, includeComponent
 	}
 	value := fields[field]
 	plain := false
-	if name == "player_chat" {
+	if name == "player_chat" && v.Protocol == 759 {
+		if value == nil {
+			value = fields["signedChatContent"]
+		}
+	} else if name == "player_chat" {
 		filter, ok := fields["filterType"].(int32)
 		if !ok || filter < 0 || filter > 2 {
 			return Message{}, true, errInvalidMessage

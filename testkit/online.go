@@ -8,6 +8,7 @@ import (
 	"crypto/rsa"
 	"crypto/sha1"
 	"crypto/x509"
+	"encoding/binary"
 	"math/big"
 	"net"
 )
@@ -80,7 +81,26 @@ func serverHashRef(serverID string, secret, publicKey []byte) string {
 // doEncryption 模拟正版验证登录：发送 RSA 加密请求、校验应答、
 // 完成 session join 后把连接切换为 AES/CFB8 密文。
 // 返回 nil 表示握手失败（连接应关闭）。
-func (s *MockServer) doEncryption(c net.Conn) net.Conn {
+func (s *MockServer) doEncryption(c net.Conn, protocol int32) net.Conn {
+	if protocol >= 778 {
+		s.encryptionFail.Add(1)
+		return nil
+	}
+	appendLength := func(buf []byte, n int) []byte {
+		if protocol <= 5 {
+			return binary.BigEndian.AppendUint16(buf, uint16(n))
+		}
+		return appendVarint(buf, n)
+	}
+	length := func(buf []byte) (int, int) {
+		if protocol <= 5 {
+			if len(buf) < 2 {
+				return 0, 0
+			}
+			return int(binary.BigEndian.Uint16(buf)), 2
+		}
+		return consumeVarint(buf)
+	}
 	key, err := rsa.GenerateKey(rand.Reader, 1024)
 	if err != nil {
 		return nil
@@ -93,13 +113,16 @@ func (s *MockServer) doEncryption(c net.Conn) net.Conn {
 	if _, err := rand.Read(token); err != nil {
 		return nil
 	}
-	// login encryption request 0x01：serverId + 公钥 + verifyToken（763 布局）
+	// login encryption request 0x01：serverId + 公钥 + verifyToken
 	body := []byte{0x01}
 	body = appendVarint(body, 0)
-	body = appendVarint(body, len(publicKey))
+	body = appendLength(body, len(publicKey))
 	body = append(body, publicKey...)
-	body = appendVarint(body, len(token))
+	body = appendLength(body, len(token))
 	body = append(body, token...)
+	if protocol >= 766 {
+		body = append(body, 1)
+	}
 	writeFrame(c, body)
 
 	resp, err := readFrame(c)
@@ -108,15 +131,22 @@ func (s *MockServer) doEncryption(c net.Conn) net.Conn {
 		return nil
 	}
 	rest := resp[1:]
-	secretLen, n := consumeVarint(rest)
+	secretLen, n := length(rest)
 	if n <= 0 || len(rest) < n+secretLen {
 		s.encryptionFail.Add(1)
 		return nil
 	}
 	encSecret := rest[n : n+secretLen]
 	rest = rest[n+secretLen:]
-	tokenLen, n := consumeVarint(rest)
-	if n <= 0 || len(rest) < n+tokenLen {
+	if protocol == 759 || protocol == 760 {
+		if len(rest) == 0 || rest[0] != 1 {
+			s.encryptionFail.Add(1)
+			return nil
+		}
+		rest = rest[1:]
+	}
+	tokenLen, n := length(rest)
+	if n <= 0 || len(rest) != n+tokenLen {
 		s.encryptionFail.Add(1)
 		return nil
 	}

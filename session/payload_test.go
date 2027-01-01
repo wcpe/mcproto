@@ -95,9 +95,25 @@ func (p *payloadPeer) login(c *Conn, req LoginRequest) <-chan error {
 
 func (p *payloadPeer) success(protocol int32, done <-chan error) {
 	p.t.Helper()
-	success := append([]byte{2}, make([]byte, 16)...)
-	success = append(success, "\x05Probe\x00"...)
+	// 独立参考帧按线上字段顺序构造，不能让旧版测试复用现代版的身份字段。
+	success := []byte{2}
+	if protocol < 735 {
+		success = append(success, 32)
+		success = append(success, bytes.Repeat([]byte{'0'}, 32)...)
+	} else {
+		success = append(success, make([]byte, 16)...)
+	}
+	success = append(success, "\x05Probe"...)
+	if protocol >= 759 {
+		success = append(success, 0)
+	}
 	if protocol == 766 || protocol == 767 {
+		success = append(success, 0)
+	}
+	if protocol >= 776 {
+		success = append(success, make([]byte, 16)...)
+	}
+	if protocol >= 778 {
 		success = append(success, 0)
 	}
 	p.write(success)
@@ -139,6 +155,9 @@ func enterTestPhase(t *testing.T, c *Conn, server net.Conn, protocol int32, play
 	id := byte(3)
 	if protocol < 766 {
 		id = 2
+	}
+	if protocol >= 778 {
+		p.expect([]byte("\x02\x12minecraft:mod_list\x00"))
 	}
 	p.write([]byte{id})
 	p.expect([]byte{id})

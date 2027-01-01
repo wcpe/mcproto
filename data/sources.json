@@ -1,0 +1,729 @@
+{
+  "license": "MIT",
+  "repositories": {
+    "pc": "PrismarineJS/minecraft-data@0472b895985a7be903a86dfd8ce814c1edb8d8d2",
+    "legacy": "PrismarineJS/minecraft-data@236cd404ca56d5bc2aa7b8351bdd3512f1433010",
+    "26.2": "PrismarineJS/minecraft-data@282f19b06c7cc98f055c39787acf93904b9587fa",
+    "26.3": "suisarbre/minecraft-data@312f3cada17a7d9e2e1a1834fe26f17296163096",
+    "26.4": "PrismarineJS/minecraft-data@0ef6b67ee5347982fdbdcf8dd840fa475859ac0d"
+  },
+  "protocols": {
+    "4": {
+      "gameVersion": "1.7.2",
+      "aliases": [
+        "1.7.3",
+        "1.7.4",
+        "1.7.5"
+      ],
+      "java": 8,
+      "source": "legacy",
+      "path": "data/pc/1.7/protocol.json",
+      "sha256": "aafebca932229dba5bdf2233fb9db9b53d928d4aae0bd76564980fd44ad27585",
+      "upstreamSHA256": "6b21c3cb0957ce572c5511efbe6c81c950c9f0bc56b42190bf06ff08e0e8539e",
+      "entities": "data/pc/1.7/entities.json",
+      "entitiesSHA256": "58c0b2c038e27b16b426177e109819642fcd9df7934deeeee1dd3cf1965f3bf7",
+      "serverSHA1": "3716cac82982e7c2eb09f83028b555e9ea606002",
+      "aliasServerSHA1": {
+        "1.7.3": "707857a7bc7bf54fe60d557cca71004c34aa07bb",
+        "1.7.4": "61220311cef80aecc4cd8afecd5f18ca6b9461ff",
+        "1.7.5": "e1d557b2e31ea881404e41b05ec15c810415e060"
+      }
+    },
+    "5": {
+      "gameVersion": "1.7.10",
+      "aliases": [
+        "1.7.6",
+        "1.7.7",
+        "1.7.8",
+        "1.7.9"
+      ],
+      "java": 8,
+      "source": "pc",
+      "path": "data/pc/1.7/protocol.json",
+      "sha256": "3e5b1f8ba3c6bc39f58ead9afe2d10c817a269dd3f318cc10db75f8cb1b9d4a2",
+      "upstreamSHA256": "19180cb9c022933e0db0965383faede37f8babbda4c4e23c2c560b34435178a1",
+      "entities": "data/pc/1.7/entities.json",
+      "entitiesSHA256": "58c0b2c038e27b16b426177e109819642fcd9df7934deeeee1dd3cf1965f3bf7",
+      "serverSHA1": "952438ac4e01b4d115c5fc38f891710c4941df29",
+      "aliasServerSHA1": {
+        "1.7.6": "41ea7757d4d7f74b95fc1ac20f919a8e521e910c",
+        "1.7.7": "a6ffc1624da980986c6cc12a1ddc79ab1b025c62",
+        "1.7.8": "c69ebfb84c2577661770371c4accdd5f87b8b21d",
+        "1.7.9": "4cec86a928ec171fdc0c6b40de2de102f21601b5"
+      }
+    },
+    "47": {
+      "gameVersion": "1.8.9",
+      "aliases": [
+        "1.8",
+        "1.8.1",
+        "1.8.2",
+        "1.8.3",
+        "1.8.4",
+        "1.8.5",
+        "1.8.6",
+        "1.8.7",
+        "1.8.8"
+      ],
+      "java": 8,
+      "source": "pc",
+      "path": "data/pc/1.8/protocol.json",
+      "sha256": "d6e265a5dcecde8e8e01d485a98f2c365118bbe00fc6575504fed0f9d01a328f",
+      "entities": "data/pc/1.8/entities.json",
+      "entitiesSHA256": "beb35bc8b11597f83fe75c474d594fd36be3b25fc39a5460a4218006c6adc62e",
+      "serverSHA1": "b58b2ceb36e01bcd8dbf49c8fb66c55a9f0676cd",
+      "aliasServerSHA1": {
+        "1.8": "a028f00e678ee5c6aef0e29656dca091b5df11c7",
+        "1.8.1": "68bfb524888f7c0ab939025e07e5de08843dac0f",
+        "1.8.2": "a37bdd5210137354ed1bfe3dac0a5b77fe08fe2e",
+        "1.8.3": "163ba351cb86f6390450bb2a67fafeb92b6c0f2f",
+        "1.8.4": "dd4b5eba1c79500390e0b0f45162fa70d38f8a3d",
+        "1.8.5": "ea6dd23658b167dbc0877015d1072cac21ab6eee",
+        "1.8.6": "2bd44b53198f143fb278f8bec3a505dad0beacd2",
+        "1.8.7": "35c59e16d1f3b751cd20b76b9b8a19045de363a9",
+        "1.8.8": "5fafba3f58c40dc51b5c3ca72a98f62dfdae1db7"
+      }
+    },
+    "107": {
+      "gameVersion": "1.9",
+      "aliases": [],
+      "java": 8,
+      "source": "pc",
+      "path": "data/pc/1.9/protocol.json",
+      "sha256": "a292c3a5b548bdd9406b4e96c1bc55568cfa269ecebeae989b1146ebcb34ccf6",
+      "entities": "data/pc/1.9/entities.json",
+      "entitiesSHA256": "61b2660a3ee44bf55b2d427255c1089dba892c4fd64e85f7baeeb060ad970041",
+      "serverSHA1": "b4d449cf2918e0f3bd8aa18954b916a4d1880f0d"
+    },
+    "108": {
+      "gameVersion": "1.9.1",
+      "aliases": [],
+      "java": 8,
+      "source": "pc",
+      "path": "data/pc/1.9.1-pre2/protocol.json",
+      "sha256": "cc943421a43e0e3184bf86568908450d3310510e650e0bcc50c2362156c5ef84",
+      "entities": "data/pc/1.9/entities.json",
+      "entitiesSHA256": "61b2660a3ee44bf55b2d427255c1089dba892c4fd64e85f7baeeb060ad970041",
+      "serverSHA1": "bf95d9118d9b4b827f524c878efd275125b56181"
+    },
+    "109": {
+      "gameVersion": "1.9.2",
+      "aliases": [],
+      "java": 8,
+      "source": "pc",
+      "path": "data/pc/1.9.2/protocol.json",
+      "sha256": "cc943421a43e0e3184bf86568908450d3310510e650e0bcc50c2362156c5ef84",
+      "entities": "data/pc/1.9/entities.json",
+      "entitiesSHA256": "61b2660a3ee44bf55b2d427255c1089dba892c4fd64e85f7baeeb060ad970041",
+      "serverSHA1": "2b95cc7b136017e064c46d04a5825fe4cfa1be30"
+    },
+    "110": {
+      "gameVersion": "1.9.4",
+      "aliases": [
+        "1.9.3"
+      ],
+      "java": 8,
+      "source": "pc",
+      "path": "data/pc/1.9.4/protocol.json",
+      "sha256": "d2aba7391380957f75739aa2a5231d96f181ae39559c99575d94dbbcd8ab2fac",
+      "entities": "data/pc/1.9/entities.json",
+      "entitiesSHA256": "61b2660a3ee44bf55b2d427255c1089dba892c4fd64e85f7baeeb060ad970041",
+      "serverSHA1": "edbb7b1758af33d365bf835eb9d13de005b1e274",
+      "aliasServerSHA1": {
+        "1.9.3": "8e897b6b6d784f745332644f4d104f7a6e737ccf"
+      }
+    },
+    "210": {
+      "gameVersion": "1.10.2",
+      "aliases": [
+        "1.10",
+        "1.10.1"
+      ],
+      "java": 8,
+      "source": "pc",
+      "path": "data/pc/1.10/protocol.json",
+      "sha256": "8f95a9d049025f3dad3730814d14aa4397c47b0eb94636c256052c6f8caf24bd",
+      "entities": "data/pc/1.10/entities.json",
+      "entitiesSHA256": "61b2660a3ee44bf55b2d427255c1089dba892c4fd64e85f7baeeb060ad970041",
+      "serverSHA1": "3d501b23df53c548254f5e3f66492d178a48db63",
+      "aliasServerSHA1": {
+        "1.10": "a96617ffdf5dabbb718ab11a9a68e50545fc5bee",
+        "1.10.1": "cb4c6f9f51a845b09a8861cdbe0eea3ff6996dee"
+      }
+    },
+    "315": {
+      "gameVersion": "1.11",
+      "aliases": [],
+      "java": 8,
+      "source": "pc",
+      "path": "data/pc/1.11/protocol.json",
+      "sha256": "85ef5199dcc37713a07f43c45af1bb16f45d050fde712816dd1fd7131fe79b71",
+      "entities": "data/pc/1.11/entities.json",
+      "entitiesSHA256": "fd4bb6241f69225b8e0133479d80b1d32852a8d6903bd9bbcb098c2365c77d89",
+      "serverSHA1": "48820c84cb1ed502cb5b2fe23b8153d5e4fa61c0"
+    },
+    "316": {
+      "gameVersion": "1.11.2",
+      "aliases": [
+        "1.11.1"
+      ],
+      "java": 8,
+      "source": "pc",
+      "path": "data/pc/1.11/protocol.json",
+      "sha256": "85ef5199dcc37713a07f43c45af1bb16f45d050fde712816dd1fd7131fe79b71",
+      "entities": "data/pc/1.11/entities.json",
+      "entitiesSHA256": "fd4bb6241f69225b8e0133479d80b1d32852a8d6903bd9bbcb098c2365c77d89",
+      "serverSHA1": "f00c294a1576e03fddcac777c3cf4c7d404c4ba4",
+      "aliasServerSHA1": {
+        "1.11.1": "1f97bd101e508d7b52b3d6a7879223b000b5eba0"
+      }
+    },
+    "335": {
+      "gameVersion": "1.12",
+      "aliases": [],
+      "java": 8,
+      "source": "pc",
+      "path": "data/pc/1.12/protocol.json",
+      "sha256": "b0afab8d60980ea28e35e29ed562863b979c9f640f40455abe4defd1d747b737",
+      "entities": "data/pc/1.12/entities.json",
+      "entitiesSHA256": "aaa21a6072a6a058aff18ccf7d288668a0abd86c3c206ab5e115370867af778c",
+      "serverSHA1": "8494e844e911ea0d63878f64da9dcc21f53a3463"
+    },
+    "338": {
+      "gameVersion": "1.12.1",
+      "aliases": [],
+      "java": 8,
+      "source": "pc",
+      "path": "data/pc/1.12.1/protocol.json",
+      "sha256": "ef6a8c995dcd4ed6b7be302e8273716e543f9663f23c7cfc2167971880b61ad8",
+      "entities": "data/pc/1.12/entities.json",
+      "entitiesSHA256": "aaa21a6072a6a058aff18ccf7d288668a0abd86c3c206ab5e115370867af778c",
+      "serverSHA1": "561c7b2d54bae80cc06b05d950633a9ac95da816"
+    },
+    "340": {
+      "gameVersion": "1.12.2",
+      "aliases": [],
+      "java": 8,
+      "source": "pc",
+      "path": "data/pc/1.12.2/protocol.json",
+      "sha256": "2dad4c918f6bd4492bfa8159b4db6ffbbf8f088b628258f03d437b0c0b760af9",
+      "entities": "data/pc/1.12/entities.json",
+      "entitiesSHA256": "aaa21a6072a6a058aff18ccf7d288668a0abd86c3c206ab5e115370867af778c",
+      "serverSHA1": "886945bfb2b978778c3a0288fd7fab09d315b25f"
+    },
+    "393": {
+      "gameVersion": "1.13",
+      "aliases": [],
+      "java": 8,
+      "source": "pc",
+      "path": "data/pc/1.13/protocol.json",
+      "sha256": "364e31f23df094fe4a3c3ab298106dbad4d086c5ba841369c2476e631c6a95dd",
+      "entities": "data/pc/1.13/entities.json",
+      "entitiesSHA256": "d0ea1980e8d04cc25471ad4289db34d9b3e353d8c38343c93c510a40b070e551",
+      "serverSHA1": "d0caafb8438ebd206f99930cfaecfa6c9a13dca0"
+    },
+    "401": {
+      "gameVersion": "1.13.1",
+      "aliases": [],
+      "java": 8,
+      "source": "pc",
+      "path": "data/pc/1.13.1/protocol.json",
+      "sha256": "f166c4e355bd7c1508c9907cdba0a0cfc03058bfc4f1b3682b5e56c16f3ed2ab",
+      "entities": "data/pc/1.13/entities.json",
+      "entitiesSHA256": "d0ea1980e8d04cc25471ad4289db34d9b3e353d8c38343c93c510a40b070e551",
+      "serverSHA1": "fe123682e9cb30031eae351764f653500b7396c9"
+    },
+    "404": {
+      "gameVersion": "1.13.2",
+      "aliases": [],
+      "java": 8,
+      "source": "pc",
+      "path": "data/pc/1.13.2/protocol.json",
+      "sha256": "f5ee4fb3e32c8e281fd7ab83c6a32d1c382b8bcf764776594a0cb53702518547",
+      "entities": "data/pc/1.13.2/entities.json",
+      "entitiesSHA256": "d0ea1980e8d04cc25471ad4289db34d9b3e353d8c38343c93c510a40b070e551",
+      "serverSHA1": "3737db93722a9e39eeada7c27e7aca28b144ffa7"
+    },
+    "477": {
+      "gameVersion": "1.14",
+      "aliases": [],
+      "java": 8,
+      "source": "pc",
+      "path": "data/pc/1.14/protocol.json",
+      "sha256": "df013d78291fd36bd0bb0fcdfc78669540ab2c444fc528ebe993472b79110065",
+      "entities": "data/pc/1.14/entities.json",
+      "entitiesSHA256": "7e110b73291af6b0433d1c6ef39494a871093b26a682feabb82341839d94ecbc",
+      "serverSHA1": "f1a0073671057f01aa843443fef34330281333ce"
+    },
+    "480": {
+      "gameVersion": "1.14.1",
+      "aliases": [],
+      "java": 8,
+      "source": "pc",
+      "path": "data/pc/1.14.1/protocol.json",
+      "sha256": "df013d78291fd36bd0bb0fcdfc78669540ab2c444fc528ebe993472b79110065",
+      "entities": "data/pc/1.14/entities.json",
+      "entitiesSHA256": "7e110b73291af6b0433d1c6ef39494a871093b26a682feabb82341839d94ecbc",
+      "serverSHA1": "ed76d597a44c5266be2a7fcd77a8270f1f0bc118"
+    },
+    "485": {
+      "gameVersion": "1.14.2",
+      "aliases": [],
+      "java": 8,
+      "source": "pc",
+      "path": "data/pc/1.14.1/protocol.json",
+      "sha256": "df013d78291fd36bd0bb0fcdfc78669540ab2c444fc528ebe993472b79110065",
+      "entities": "data/pc/1.14/entities.json",
+      "entitiesSHA256": "7e110b73291af6b0433d1c6ef39494a871093b26a682feabb82341839d94ecbc",
+      "serverSHA1": "808be3869e2ca6b62378f9f4b33c946621620019"
+    },
+    "490": {
+      "gameVersion": "1.14.3",
+      "aliases": [],
+      "java": 8,
+      "source": "pc",
+      "path": "data/pc/1.14.3/protocol.json",
+      "sha256": "2bce5cd98f1f08191ca1a6c613ee137ba5d558d680999a0d7ab262f0fbf6c550",
+      "entities": "data/pc/1.14/entities.json",
+      "entitiesSHA256": "7e110b73291af6b0433d1c6ef39494a871093b26a682feabb82341839d94ecbc",
+      "serverSHA1": "d0d0fe2b1dc6ab4c65554cb734270872b72dadd6"
+    },
+    "498": {
+      "gameVersion": "1.14.4",
+      "aliases": [],
+      "java": 8,
+      "source": "pc",
+      "path": "data/pc/1.14.4/protocol.json",
+      "sha256": "9da6f2c819123aee8afe16b1396ecaa57d89ae90d6ff77fd83bec5f2465554d2",
+      "entities": "data/pc/1.14.4/entities.json",
+      "entitiesSHA256": "5ca6f661fec60bca3244fea41a2ddfeaca2c2cc086c0dbcf4b5f57cd7b5fa44a",
+      "serverSHA1": "3dc3d84a581f14691199cf6831b71ed1296a9fdf"
+    },
+    "573": {
+      "gameVersion": "1.15",
+      "aliases": [],
+      "java": 8,
+      "source": "pc",
+      "path": "data/pc/1.15/protocol.json",
+      "sha256": "b29e0a4f55606cdc86f9cef4d919f8fab7fed647e213e0d1da6256274be6dc09",
+      "entities": "data/pc/1.15.2/entities.json",
+      "entitiesSHA256": "ac221f61ad10decfb94b9ca7c528df7b23bf4cb9aa1c4f8f0295a148fcf2d16f",
+      "serverSHA1": "e9f105b3c5c7e85c7b445249a93362a22f62442d"
+    },
+    "575": {
+      "gameVersion": "1.15.1",
+      "aliases": [],
+      "java": 8,
+      "source": "pc",
+      "path": "data/pc/1.15.1/protocol.json",
+      "sha256": "b29e0a4f55606cdc86f9cef4d919f8fab7fed647e213e0d1da6256274be6dc09",
+      "entities": "data/pc/1.15.2/entities.json",
+      "entitiesSHA256": "ac221f61ad10decfb94b9ca7c528df7b23bf4cb9aa1c4f8f0295a148fcf2d16f",
+      "serverSHA1": "4d1826eebac84847c71a77f9349cc22afd0cf0a1"
+    },
+    "578": {
+      "gameVersion": "1.15.2",
+      "aliases": [],
+      "java": 8,
+      "source": "pc",
+      "path": "data/pc/1.15.2/protocol.json",
+      "sha256": "b29e0a4f55606cdc86f9cef4d919f8fab7fed647e213e0d1da6256274be6dc09",
+      "entities": "data/pc/1.15.2/entities.json",
+      "entitiesSHA256": "ac221f61ad10decfb94b9ca7c528df7b23bf4cb9aa1c4f8f0295a148fcf2d16f",
+      "serverSHA1": "bb2b6b1aefcd70dfd1892149ac3a215f6c636b07"
+    },
+    "735": {
+      "gameVersion": "1.16",
+      "aliases": [],
+      "java": 8,
+      "source": "pc",
+      "path": "data/pc/1.16/protocol.json",
+      "sha256": "f2c7e37cde952c29e8b9d92866dbef8ab67c61b2c4101df582b3c43b57dbbc4e",
+      "entities": "data/pc/1.16.1/entities.json",
+      "entitiesSHA256": "5d50e5f819001980262faebd3984dff05cfb1c2e6101ec02d3a6ae4f34687cf7",
+      "serverSHA1": "a0d03225615ba897619220e256a266cb33a44b6b"
+    },
+    "736": {
+      "gameVersion": "1.16.1",
+      "aliases": [],
+      "java": 8,
+      "source": "pc",
+      "path": "data/pc/1.16.1/protocol.json",
+      "sha256": "f2c7e37cde952c29e8b9d92866dbef8ab67c61b2c4101df582b3c43b57dbbc4e",
+      "entities": "data/pc/1.16.1/entities.json",
+      "entitiesSHA256": "5d50e5f819001980262faebd3984dff05cfb1c2e6101ec02d3a6ae4f34687cf7",
+      "serverSHA1": "a412fd69db1f81db3f511c1463fd304675244077"
+    },
+    "751": {
+      "gameVersion": "1.16.2",
+      "aliases": [],
+      "java": 8,
+      "source": "pc",
+      "path": "data/pc/1.16.2/protocol.json",
+      "sha256": "c25e99d506fa129b10a49ab9c587d33b673096517fb34fb7ad7ddd28e648782b",
+      "entities": "data/pc/1.16.2/entities.json",
+      "entitiesSHA256": "7bd25bbfb4d93002f6b8d4e1270724224d977a2a078ec5a2ff350ca362016fff",
+      "serverSHA1": "c5f6fb23c3876461d46ec380421e42b289789530"
+    },
+    "753": {
+      "gameVersion": "1.16.3",
+      "aliases": [],
+      "java": 8,
+      "source": "pc",
+      "path": "data/pc/1.16.2/protocol.json",
+      "sha256": "c25e99d506fa129b10a49ab9c587d33b673096517fb34fb7ad7ddd28e648782b",
+      "entities": "data/pc/1.16.2/entities.json",
+      "entitiesSHA256": "7bd25bbfb4d93002f6b8d4e1270724224d977a2a078ec5a2ff350ca362016fff",
+      "serverSHA1": "f02f4473dbf152c23d7d484952121db0b36698cb"
+    },
+    "754": {
+      "gameVersion": "1.16.5",
+      "aliases": [
+        "1.16.4"
+      ],
+      "java": 8,
+      "source": "pc",
+      "path": "data/pc/1.16.2/protocol.json",
+      "sha256": "c25e99d506fa129b10a49ab9c587d33b673096517fb34fb7ad7ddd28e648782b",
+      "entities": "data/pc/1.16.2/entities.json",
+      "entitiesSHA256": "7bd25bbfb4d93002f6b8d4e1270724224d977a2a078ec5a2ff350ca362016fff",
+      "serverSHA1": "1b557e7b033b583cd9f66746b7a9ab1ec1673ced",
+      "aliasServerSHA1": {
+        "1.16.4": "35139deedbd5182953cf1caa23835da59ca3d7cd"
+      }
+    },
+    "755": {
+      "gameVersion": "1.17",
+      "aliases": [],
+      "java": 16,
+      "source": "pc",
+      "path": "data/pc/1.17/protocol.json",
+      "sha256": "9ccf2916c184561bc21ecf0c867d639051d8036a19855ecfcedeef9532dfe520",
+      "entities": "data/pc/1.17/entities.json",
+      "entitiesSHA256": "bdeb438eada8a7ae160e4f7e18726cb317b562859b80769c1ecee344a5acb7f8",
+      "serverSHA1": "0a269b5f2c5b93b1712d0f5dc43b6182b9ab254e"
+    },
+    "756": {
+      "gameVersion": "1.17.1",
+      "aliases": [],
+      "java": 16,
+      "source": "pc",
+      "path": "data/pc/1.17.1/protocol.json",
+      "sha256": "695099fb813c72b54180bd9cfea002f2243c28d0be9beb87e03b405cfa2abb31",
+      "entities": "data/pc/1.17/entities.json",
+      "entitiesSHA256": "bdeb438eada8a7ae160e4f7e18726cb317b562859b80769c1ecee344a5acb7f8",
+      "serverSHA1": "a16d67e5807f57fc4e550299cf20226194497dc2"
+    },
+    "757": {
+      "gameVersion": "1.18",
+      "aliases": [
+        "1.18.1"
+      ],
+      "java": 17,
+      "source": "pc",
+      "path": "data/pc/1.18/protocol.json",
+      "sha256": "ee4de5facecd95cfea07f7a2b2a6bda579f92fa45bbbafa4405806f049ac11a3",
+      "entities": "data/pc/1.18/entities.json",
+      "entitiesSHA256": "a5703f9ca028ab008e5ffef1309baefea6f9a1efeccf7a9271781f3e8910fa1f",
+      "serverSHA1": "3cf24a8694aca6267883b17d934efacc5e44440d",
+      "aliasServerSHA1": {
+        "1.18.1": "125e5adf40c659fd3bce3e66e67a16bb49ecc1b9"
+      }
+    },
+    "758": {
+      "gameVersion": "1.18.2",
+      "aliases": [],
+      "java": 17,
+      "source": "pc",
+      "path": "data/pc/1.18.2/protocol.json",
+      "sha256": "ccc0da0598fc2d704dc1beac311ee8cbb98950baa813c1cf4e56377b8eb3b244",
+      "entities": "data/pc/1.18/entities.json",
+      "entitiesSHA256": "a5703f9ca028ab008e5ffef1309baefea6f9a1efeccf7a9271781f3e8910fa1f",
+      "serverSHA1": "c8f83c5655308435b3dcf03c06d9fe8740a77469"
+    },
+    "759": {
+      "gameVersion": "1.19",
+      "aliases": [],
+      "java": 17,
+      "source": "pc",
+      "path": "data/pc/1.19/protocol.json",
+      "sha256": "3a56e1b0b4e91bd7526f736254141e757a560286532d029849d3d651723bc7b6",
+      "entities": "data/pc/1.19/entities.json",
+      "entitiesSHA256": "98b376150795547622390d941ecae12caef5259e6e99b4754b363abffeaf234f",
+      "serverSHA1": "e00c4052dac1d59a1188b2aa9d5a87113aaf1122"
+    },
+    "760": {
+      "gameVersion": "1.19.2",
+      "aliases": [
+        "1.19.1"
+      ],
+      "java": 17,
+      "source": "pc",
+      "path": "data/pc/1.19.2/protocol.json",
+      "sha256": "d326e3f674b03f49744dccfeeb006edb9c2714406af64dc388d301040ed7a90e",
+      "entities": "data/pc/1.19.2/entities.json",
+      "entitiesSHA256": "98b376150795547622390d941ecae12caef5259e6e99b4754b363abffeaf234f",
+      "serverSHA1": "f69c284232d7c7580bd89a5a4931c3581eae1378",
+      "aliasServerSHA1": {
+        "1.19.1": "8399e1211e95faa421c1507b322dbeae86d604df"
+      }
+    },
+    "761": {
+      "gameVersion": "1.19.3",
+      "aliases": [],
+      "java": 17,
+      "source": "pc",
+      "path": "data/pc/1.19.3/protocol.json",
+      "sha256": "654f81c325321dbaf70e6883fa62816dec887803320f21fce65d60905caa3444",
+      "entities": "data/pc/1.19.3/entities.json",
+      "entitiesSHA256": "9cef4b6a0781d01fbb8b8578ff21b130c2950c18a510d91d672acc4c74f4fefe",
+      "serverSHA1": "c9df48efed58511cdd0213c56b9013a7b5c9ac1f"
+    },
+    "762": {
+      "gameVersion": "1.19.4",
+      "aliases": [],
+      "java": 17,
+      "source": "pc",
+      "path": "data/pc/1.19.4/protocol.json",
+      "sha256": "183041dd54a8fc66909abc6a6772b86d59fdcc69be4f4fffe6fee2d19ebfe552",
+      "entities": "data/pc/1.19.4/entities.json",
+      "entitiesSHA256": "47065c7e3c34a3ddc5c3bcae28b0ea1989b96f8fe1f9ece8754085b6991bccea",
+      "serverSHA1": "8f3112a1049751cc472ec13e397eade5336ca7ae"
+    },
+    "763": {
+      "gameVersion": "1.20.1",
+      "aliases": [
+        "1.20"
+      ],
+      "java": 17,
+      "source": "pc",
+      "path": "data/pc/1.20/protocol.json",
+      "sha256": "3b4fb2620f5d08927f94509ae028b475f7ef3bf2e7eb987af499d3ad632765ad",
+      "entities": "data/pc/1.20/entities.json",
+      "entitiesSHA256": "98ac537d5deb5b7af67e188a53ef3bf36eb8e259a385e69f6d94aaf436ba395b",
+      "serverSHA1": "84194a2f286ef7c14ed7ce0090dba59902951553",
+      "aliasServerSHA1": {
+        "1.20": "15c777e2cfe0556eef19aab534b186c0c6f277e1"
+      }
+    },
+    "764": {
+      "gameVersion": "1.20.2",
+      "aliases": [],
+      "java": 17,
+      "source": "pc",
+      "path": "data/pc/1.20.2/protocol.json",
+      "sha256": "e038fd10ee94a8395062034e6ad8aff6c989e7206b74906c3a04daebc7c004fc",
+      "entities": "data/pc/1.20.2/entities.json",
+      "entitiesSHA256": "dc2bf6973ce60694b46ec8e34d8c4f0bb9910d430b10c42ad1e419899e8d8359",
+      "serverSHA1": "5b868151bd02b41319f54c8d4061b8cae84e665c"
+    },
+    "765": {
+      "gameVersion": "1.20.4",
+      "aliases": [
+        "1.20.3"
+      ],
+      "java": 17,
+      "source": "pc",
+      "path": "data/pc/1.20.3/protocol.json",
+      "sha256": "ea8e6d9712cd0d8122c7830a6bd23f91251b4cd5c4526486a0ac4c7f7784ed52",
+      "entities": "data/pc/1.20.3/entities.json",
+      "entitiesSHA256": "4f08a3cd905c422903aa01381f2ed17aa614ec310f622fa97f2518e5f981f2ee",
+      "serverSHA1": "8dd1a28015f51b1803213892b50b7b4fc76e594d",
+      "aliasServerSHA1": {
+        "1.20.3": "4fb536bfd4a83d61cdbaf684b8d311e66e7d4c49"
+      }
+    },
+    "766": {
+      "gameVersion": "1.20.6",
+      "aliases": [
+        "1.20.5"
+      ],
+      "java": 21,
+      "source": "pc",
+      "path": "data/pc/1.20.5/protocol.json",
+      "sha256": "4204f6f1d4f5aa7ab0936fe0cb78fac3d249a06e534e4903d1937614667be241",
+      "entities": "data/pc/1.20.5/entities.json",
+      "entitiesSHA256": "abc419e378564603f249cfeb1d5ee7cd2a0ec3bf7c7fb1ba7d704bb0e7454038",
+      "serverSHA1": "145ff0858209bcfc164859ba735d4199aafa1eea",
+      "aliasServerSHA1": {
+        "1.20.5": "79493072f65e17243fd36a699c9a96b4381feb91"
+      }
+    },
+    "767": {
+      "gameVersion": "1.21.1",
+      "aliases": [
+        "1.21"
+      ],
+      "java": 21,
+      "source": "pc",
+      "path": "data/pc/1.21.1/protocol.json",
+      "sha256": "e037db1c735c82f0c919c9f89f3286e6f7055dab6ba8947048d7fb5b9ad229da",
+      "entities": "data/pc/1.20.5/entities.json",
+      "entitiesSHA256": "abc419e378564603f249cfeb1d5ee7cd2a0ec3bf7c7fb1ba7d704bb0e7454038",
+      "serverSHA1": "59353fb40c36d304f2035d51e7d6e6baa98dc05c",
+      "aliasServerSHA1": {
+        "1.21": "450698d1863ab5180c25d7c804ef0fe6369dd1ba"
+      }
+    },
+    "768": {
+      "gameVersion": "1.21.3",
+      "aliases": [
+        "1.21.2"
+      ],
+      "java": 21,
+      "source": "pc",
+      "path": "data/pc/1.21.3/protocol.json",
+      "sha256": "9eb7b33d4b1b9a146ec8be67672aaf9e89879bd098de8ca0bb79542e662e4f9b",
+      "entities": "data/pc/1.21.3/entities.json",
+      "entitiesSHA256": "994acfe9d19164ae5757fcbff49c67c0cba44a110bd67c8597c250c782bfb97d",
+      "serverSHA1": "45810d238246d90e811d896f87b14695b7fb6839",
+      "aliasServerSHA1": {
+        "1.21.2": "7bf95409b0d9b5388bfea3704ec92012d273c14c"
+      }
+    },
+    "769": {
+      "gameVersion": "1.21.4",
+      "aliases": [],
+      "java": 21,
+      "source": "pc",
+      "path": "data/pc/1.21.4/protocol.json",
+      "sha256": "94a9b1557ca432cfa175b4e512ba7b18bda68cd9ae8fa123a98e4ba02e636b93",
+      "entities": "data/pc/1.21.4/entities.json",
+      "entitiesSHA256": "fbf1a0c683a8f0624d75d094f95cd6a2a24f19560466e62cfc2ba7e95a6e9b67",
+      "serverSHA1": "4707d00eb834b446575d89a61a11b5d548d8c001"
+    },
+    "770": {
+      "gameVersion": "1.21.5",
+      "aliases": [],
+      "java": 21,
+      "source": "pc",
+      "path": "data/pc/1.21.5/protocol.json",
+      "sha256": "dbb950b83dac7f844a4d8b836ec682fa1de5e357d795b4488af36888536f8db1",
+      "entities": "data/pc/1.21.5/entities.json",
+      "entitiesSHA256": "56a9dae8b78ee56097db4c0232faf3346857b8b5ab81ae47b68b64d97349d0d8",
+      "serverSHA1": "e6ec2f64e6080b9b5d9b471b291c33cc7f509733"
+    },
+    "771": {
+      "gameVersion": "1.21.6",
+      "aliases": [],
+      "java": 21,
+      "source": "pc",
+      "path": "data/pc/1.21.6/protocol.json",
+      "sha256": "3c1f3071c20e22face100fee775841aff78394dfebb78de5b8f1e01ab32301a2",
+      "entities": "data/pc/1.21.6/entities.json",
+      "entitiesSHA256": "2b377c85216514cab03428a28dafe7e5b30463e23d17cf39018cb646a9b9b915",
+      "serverSHA1": "6e64dcabba3c01a7271b4fa6bd898483b794c59b"
+    },
+    "772": {
+      "gameVersion": "1.21.8",
+      "aliases": [
+        "1.21.7"
+      ],
+      "java": 21,
+      "source": "pc",
+      "path": "data/pc/1.21.8/protocol.json",
+      "sha256": "3c1f3071c20e22face100fee775841aff78394dfebb78de5b8f1e01ab32301a2",
+      "entities": "data/pc/1.21.8/entities.json",
+      "entitiesSHA256": "15874c0da7e328e64b1584e8937734919a5d7b02584c1515cce8dbe9505326a7",
+      "serverSHA1": "6bce4ef400e4efaa63a13d5e6f6b500be969ef81",
+      "aliasServerSHA1": {
+        "1.21.7": "05e4b48fbc01f0385adb74bcff9751d34552486c"
+      }
+    },
+    "773": {
+      "gameVersion": "1.21.10",
+      "aliases": [
+        "1.21.9"
+      ],
+      "java": 21,
+      "source": "pc",
+      "path": "data/pc/1.21.9/protocol.json",
+      "sha256": "ae25e140c226738ebce2dedc3c3c6f86afec3a053d485de293c3cca47e7a5509",
+      "entities": "data/pc/1.21.9/entities.json",
+      "entitiesSHA256": "9cdac3787515ae1564cb030a902f8cd31809bcfc4efc946bad09a19c1c4e7cba",
+      "serverSHA1": "95495a7f485eedd84ce928cef5e223b757d2f764",
+      "aliasServerSHA1": {
+        "1.21.9": "11e54c2081420a4d49db3007e66c80a22579ff2a"
+      }
+    },
+    "774": {
+      "gameVersion": "1.21.11",
+      "aliases": [],
+      "java": 21,
+      "source": "pc",
+      "path": "data/pc/1.21.11/protocol.json",
+      "sha256": "070bd9c18a10806eca1aea83ebc2671a644203b216fb2e37b87a663b63b6bf2b",
+      "entities": "data/pc/1.21.11/entities.json",
+      "entitiesSHA256": "df64b1ab9851cfaecf624cc5644c3611d2bfd064e4f2f0ddd1eafd38551f7e64",
+      "serverSHA1": "64bb6d763bed0a9f1d632ec347938594144943ed"
+    },
+    "775": {
+      "gameVersion": "26.1",
+      "aliases": [
+        "26.1.1",
+        "26.1.2"
+      ],
+      "java": 25,
+      "source": "pc",
+      "path": "data/pc/26.1/protocol.json",
+      "sha256": "0bb4f020fa45cc6629748f09546ec2bfd645f1843cccac9da2cab9d0539ab7e3",
+      "entities": "26.1/generated/reports/registries.json",
+      "entitiesSHA256": "2b7b9a3a5738437c9140734e2f9eebfa7c2cfea9b685efed1f3802bdbcfccf9f",
+      "packetsSHA256": "e0d71bfe49f970f55a59c7d740747ac034920082a228e8f73347c6b5cf243d16",
+      "serverSHA1": "3872a7f07a1a595e651aef8b058dfc2bb3772f46",
+      "aliasServerSHA1": {
+        "26.1.1": "49c8195703ad0ba4f0a4efbccfd85a4a8ca57431",
+        "26.1.2": "97ccd4c0ed3f81bbb7bfacddd1090b0c56f9bc51"
+      }
+    },
+    "776": {
+      "gameVersion": "26.2",
+      "aliases": [],
+      "java": 25,
+      "source": "26.2",
+      "path": "data/pc/26.2/protocol.json",
+      "sha256": "e19d839857e4fc9faaa829e68736eaab181f21167db1b0449d3abb284b47305d",
+      "entities": "26.2/generated/reports/registries.json",
+      "entitiesSHA256": "9f34d4deb0b494627f6a1a1590e7fb21c11a3949d84bacb59a304e6315287b24",
+      "packetsSHA256": "02ab88951f242b28cc91e77c9f05815982b155ce8ab8b93af54aab48f4d4cb57",
+      "serverSHA1": "823e2250d24b3ddac457a60c92a6a941943fcd6a"
+    },
+    "777": {
+      "gameVersion": "26.3",
+      "aliases": [],
+      "java": 25,
+      "source": "26.3",
+      "path": "data/pc/26.3/protocol.json",
+      "sha256": "c2182c8a0c00fa9767fcf34fedac683de1aef7acd113f64a9b375586c1a38fba",
+      "entities": "26.3/generated/reports/registries.json",
+      "entitiesSHA256": "51f62d56f8bd0e9134ee88dd9226b64e9e56cf6a32377540d44291bf47ecdac6",
+      "packetsSHA256": "2f0486311f18b7d3ec232028f3bff82c657d2f0240d2d65a3df40408db926886",
+      "serverSHA1": "33680f5f2ac32864d6d7cf5e56a705fdb3e05f4c"
+    },
+    "778": {
+      "gameVersion": "26.4",
+      "aliases": [],
+      "java": 25,
+      "source": "26.4",
+      "path": "data/pc/26.4/protocol.json",
+      "sha256": "c8a76b6748fff486cb92236d24b604c6b0e8a1eb975a9b43b6cbcb887f11e421",
+      "entities": "26.4/generated/reports/registries.json",
+      "entitiesSHA256": "de18f1950162ddd3546d9d0e1b6adf9160b471f70773b196a3a632c7ed88c8d3",
+      "packetsSHA256": "299c0c398becf1978978e3a4d8a364a0a6fd01809d44e08cc67788b5214cd321",
+      "serverSHA1": "61082a6d523bb729ae1e775a0c3c74bdee576c27"
+    },
+    "779": {
+      "gameVersion": "26.4.1",
+      "aliases": [],
+      "java": 25,
+      "source": "26.4",
+      "path": "data/pc/26.4/protocol.json",
+      "sha256": "68d62624f4df05d29608e3c3321340a2836f1d8e0272a5e7cc48302eeaa48796",
+      "upstreamSHA256": "c8a76b6748fff486cb92236d24b604c6b0e8a1eb975a9b43b6cbcb887f11e421",
+      "entities": "26.4.1/generated/reports/registries.json",
+      "entitiesSHA256": "de18f1950162ddd3546d9d0e1b6adf9160b471f70773b196a3a632c7ed88c8d3",
+      "packetsSHA256": "299c0c398becf1978978e3a4d8a364a0a6fd01809d44e08cc67788b5214cd321",
+      "serverSHA1": "20079a472e74225dc17f924ae69eb7710b372f58"
+    }
+  }
+}

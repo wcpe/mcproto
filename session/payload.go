@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 
 	"github.com/wcpe/mcproto/internal/wire"
+	"github.com/wcpe/mcproto/profile"
 	"github.com/wcpe/mcproto/schema"
 )
 
@@ -177,8 +178,13 @@ func readPluginPayload(r *wire.Reader, protocol int32, stage State) (string, []b
 	if r.Err() != nil {
 		return "", nil, &PayloadError{protocol, stage, ErrPayloadMalformed}
 	}
-	if !wire.ValidChannel(ch) {
+	if !validPayloadChannel(protocol, ch) {
 		return "", nil, &PayloadError{protocol, stage, ErrPayloadChannel}
+	}
+	if stage == StatePlay && profile.For(protocol).ShortPayload {
+		if size := int(r.Int16()); r.Err() != nil || size != r.Remaining() {
+			return "", nil, &PayloadError{protocol, stage, ErrPayloadMalformed}
+		}
 	}
 	limit := MaxClientboundPayloadBytes
 	if stage == StateLogin {
@@ -210,18 +216,18 @@ func (c *Conn) sendPayload(reg *schema.Registry, protocol int32, stage State, ep
 	if !ok {
 		return &PayloadError{protocol, stage, ErrPayloadProtocol}
 	}
-	if !wire.ValidChannel(ch) {
+	if !validPayloadChannel(protocol, ch) {
 		return &PayloadError{protocol, stage, ErrPayloadChannel}
 	}
 	if len(data) > MaxServerboundPayloadBytes {
 		return &PayloadError{protocol, stage, ErrPayloadTooLarge}
 	}
 	var delta []string
-	register := ch == wire.RegisterChannel
-	if register || ch == wire.UnregisterChannel {
+	register, announcement := registration(protocol, ch)
+	if announcement {
 		var invalid bool
 		var err error
-		delta, invalid, err = p.declared.Changes(data, register)
+		delta, invalid, err = channelDelta(&p.declared, protocol, data, register)
 		if invalid {
 			return &PayloadError{protocol, stage, ErrPayloadChannel}
 		}
@@ -232,6 +238,9 @@ func (c *Conn) sendPayload(reg *schema.Registry, protocol int32, stage State, ep
 	w := wire.NewWriterCap(len(ch) + len(data) + 10)
 	w.VarInt(id)
 	w.String(ch)
+	if stage == StatePlay && profile.For(protocol).ShortPayload {
+		w.Int16(int16(len(data)))
+	}
 	w.Write(data)
 	if err := c.Send(w.Bytes()); err != nil {
 		return &PayloadError{protocol, stage, err}

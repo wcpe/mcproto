@@ -6,7 +6,9 @@ sidebar_position: 3
 
 # 插件消息与频道
 
-登录插件询问、配置协商和游戏通信使用不同的包表。按[会话示例](README.md)建立连接，调用 `PerformHandshakeAndLogin`，再调用 `TraverseConfiguration`。763 会跳过配置。`Conn.State()` 可用于显示当前阶段，实际写入以发送函数的返回值为准。
+1.13 以前的 play 频道为旧式名称，允许大写和竖线，长度至多 20 个 UTF-16 码元。声明与注销分别使用 `REGISTER`、`UNREGISTER`。1.7 的负载还包含短整数长度，接收时必须与剩余字节数相同。1.13 起使用命名空间频道。
+
+登录插件询问、配置协商和游戏通信使用不同的包表。按[会话示例](README.md)建立连接，调用 `PerformHandshakeAndLogin`，再调用 `TraverseConfiguration`。763 及以前会跳过配置。`Conn.State()` 可用于显示当前阶段，实际写入以发送函数的返回值为准。
 
 ## 方向与应答
 

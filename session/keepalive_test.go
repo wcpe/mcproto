@@ -6,8 +6,39 @@ import (
 	"testing"
 	"time"
 
+	"github.com/wcpe/mcproto/data"
 	"github.com/wcpe/mcproto/internal/wire"
+	"github.com/wcpe/mcproto/version"
 )
+
+func TestIDsFromRegistryUsesSemanticPacketNames(t *testing.T) {
+	for _, protocol := range data.Versions {
+		reg, err := version.NewRegistry().Load(protocol)
+		if err != nil {
+			t.Fatalf("加载协议 %d 失败: %v", protocol, err)
+		}
+		ids, err := IDsFromRegistry(reg, protocol)
+		if err != nil {
+			t.Fatalf("协议 %d 构造生存包 ID 失败: %v", protocol, err)
+		}
+		for name, id := range map[string]int32{
+			"keepalive clientbound": ids.ClientboundKeepalive,
+			"keepalive serverbound": ids.ServerboundKeepalive,
+			"position clientbound":  ids.ClientboundSyncPosition,
+			"teleport serverbound":  ids.ServerboundConfirmTp,
+		} {
+			if name == "teleport serverbound" && protocol < 107 {
+				if id != -1 {
+					t.Errorf("%d 旧版不能发送传送确认", protocol)
+				}
+				continue
+			}
+			if id < 0 {
+				t.Errorf("协议 %d %s 得到非法包 ID %d", protocol, name, id)
+			}
+		}
+	}
+}
 
 func TestKeepaliveEchoesValue(t *testing.T) {
 	server, client := net.Pipe()

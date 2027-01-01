@@ -5,15 +5,17 @@ package data
 
 import "embed"
 
-//go:embed protos
+//go:embed protos sources.json
 var Protos embed.FS
 
-// Versions 受支持协议号清单（763-774 全量）。
-var Versions = []int32{763, 764, 765, 766, 767, 768, 769, 770, 771, 772, 773, 774}
+// Versions 是通过稳定发布门的协议号集合。
+var Versions = protocolsByStatus(VersionStable)
 
-// GameVersion 协议号对应游戏版本名。
-var GameVersion = map[int32]string{
-	763: "1.20.1", 764: "1.20.2", 765: "1.20.4", 766: "1.20.6",
-	767: "1.21.1", 768: "1.21.3", 769: "1.21.4", 770: "1.21.5",
-	771: "1.21.6", 772: "1.21.8", 773: "1.21.10", 774: "1.21.11",
-}
+// GameVersion 是稳定协议号到游戏版本名的映射。
+var GameVersion = gameVersionsByStatus(VersionStable)
+
+// PendingVersions 是已导入但尚未进入稳定支持的协议号集合。
+var PendingVersions = protocolsByStatus(VersionPending)
+
+// PendingGameVersion 是 pending 协议号到游戏版本名的映射。
+var PendingGameVersion = gameVersionsByStatus(VersionPending)

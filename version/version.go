@@ -21,21 +21,30 @@ func NewRegistry() *Registry {
 	return &Registry{schemas: map[int32]*schema.Registry{}}
 }
 
-// Supported 协议号是否受支持。
-func Supported(protocol int32) bool {
-	for _, v := range data.Versions {
-		if v == protocol {
-			return true
+// 保持准入集合私有。历史 API 中导出的切片和映射可被消费者修改，不能用于授权加载。
+var stableProtocols = func() map[int32]string {
+	out := make(map[int32]string, len(data.Versions))
+	for _, spec := range data.VersionManifest() {
+		if spec.Status == data.VersionStable {
+			out[spec.Protocol] = spec.GameVersion
 		}
 	}
-	return false
+	return out
+}()
+
+// Supported 协议号是否受支持。
+func Supported(protocol int32) bool {
+	_, ok := stableProtocols[protocol]
+	return ok
 }
+
+var supportedIDs = append([]int32(nil), data.Versions...)
 
 // Nearest 距目标协议号最近的支持版本（版本伪装/提示用）。
 func Nearest(protocol int32) int32 {
-	best := data.Versions[0]
+	best := supportedIDs[0]
 	bestDist := abs64(int64(protocol) - int64(best))
-	for _, v := range data.Versions[1:] {
+	for _, v := range supportedIDs[1:] {
 		if d := abs64(int64(protocol) - int64(v)); d < bestDist {
 			best, bestDist = v, d
 		}
@@ -45,15 +54,26 @@ func Nearest(protocol int32) int32 {
 
 // Load 装载指定协议号 schema（并发安全懒缓存——多 bot 共享同一 Registry 是正路）。
 func (r *Registry) Load(protocol int32) (*schema.Registry, error) {
+	return r.load(protocol, false)
+}
+
+// LoadImported 装载 manifest 中已有的 schema，包括 pending 版本。
+// 该方法只供兼容性 harness 使用，不能用于把 pending 版本宣称为稳定支持。
+func (r *Registry) LoadImported(protocol int32) (*schema.Registry, error) {
+	return r.load(protocol, true)
+}
+
+func (r *Registry) load(protocol int32, imported bool) (*schema.Registry, error) {
+	// 验收和普通连接可以共用注册表。先判断准入，再复用已装载的数据。
+	if !Supported(protocol) && (!imported || !data.IsImported(protocol)) {
+		return nil, fmt.Errorf("协议号 %d 不受支持（最近支持版本 %d = %s）", protocol, Nearest(protocol), stableProtocols[Nearest(protocol)])
+	}
 	r.mu.RLock()
 	if reg, ok := r.schemas[protocol]; ok {
 		r.mu.RUnlock()
 		return reg, nil
 	}
 	r.mu.RUnlock()
-	if !Supported(protocol) {
-		return nil, fmt.Errorf("协议号 %d 不受支持（最近支持版本 %d = %s）", protocol, Nearest(protocol), data.GameVersion[Nearest(protocol)])
-	}
 	raw, err := data.Protos.ReadFile(fmt.Sprintf("protos/%d.json", protocol))
 	if err != nil {
 		return nil, fmt.Errorf("协议号 %d 数据缺失: %w", protocol, err)

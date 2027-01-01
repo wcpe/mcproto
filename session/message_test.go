@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/wcpe/mcproto/data"
 	"github.com/wcpe/mcproto/version"
 )
 
@@ -269,18 +270,42 @@ func TestDecodeMessageSizeLimit(t *testing.T) {
 
 // 其余协议只保证下列合成包体的版本边界，不冒充对应版本真服覆盖。
 func TestDecodeMessageVersionBoundaries(t *testing.T) {
-	for proto := int32(763); proto <= 774; proto++ {
+	for _, proto := range data.Versions {
 		v := messageConn(t, proto)
 		component := messageNBT("消息")
 		if proto < 765 {
 			component = messageString(`{"text":"消息"}`)
 		}
-		for name, body := range map[string][]byte{
-			"system_chat":      append(bytes.Clone(component), 0),
-			"action_bar":       component,
-			"player_chat":      playerMessageBody(proto, "plain", component, 0),
-			"profileless_chat": append(bytes.Clone(component), messageDecoration(proto)...),
-		} {
+		cases := map[string][]byte{}
+		if proto < 759 {
+			body := bytes.Clone(component)
+			if proto >= 47 {
+				body = append(body, 1)
+			}
+			if proto >= 735 {
+				body = append(body, make([]byte, 16)...)
+			}
+			cases["chat"] = body
+		} else {
+			cases["system_chat"] = append(bytes.Clone(component), 0)
+			if proto >= 761 {
+				cases["player_chat"] = playerMessageBody(proto, "plain", component, 0)
+				cases["profileless_chat"] = append(bytes.Clone(component), messageDecoration(proto)...)
+			} else if proto == 759 {
+				body := append(bytes.Clone(component), 0, 0)
+				body = append(body, make([]byte, 16)...)
+				body = append(body, messageString(`{"text":"source"}`)...)
+				cases["player_chat"] = append(body, make([]byte, 18)...)
+			} else {
+				body := append(make([]byte, 18), messageString("消息")...)
+				body = append(body, make([]byte, 20)...)
+				cases["player_chat"] = append(body, messageDecoration(proto)...)
+			}
+		}
+		if proto >= 755 {
+			cases["action_bar"] = component
+		}
+		for name, body := range cases {
 			if msg, ok, err := v.DecodeMessage(name, body, false); err != nil || !ok || msg.Text != "消息" {
 				t.Fatalf("协议 %d %s 未按版本解码 %v", proto, name, err)
 			}

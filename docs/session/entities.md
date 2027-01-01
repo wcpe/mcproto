@@ -49,7 +49,7 @@ func stopTracking(v *session.VersionedConn, name string, body []byte, drop func(
 
 | 下行包 | 位置与角度 |
 | --- | --- |
-| `rel_entity_move` | `DX/DY/DZ` 保存带符号的 16 位原值，`DeltaBlocks()` 以 1/4096 方块为单位换算偏移 |
+| `rel_entity_move` | 旧版 1/32 方块偏移转换成 1/4096 单位。`DeltaBlocks()` 返回方块距离。26.3 起，分步偏移还保存在 `RelativeSteps`，该方法会汇总全部步长 |
 | `entity_move_look` | 相对位移和绝对 `Yaw/Pitch` |
 | `entity_look`、`entity_head_rotation` | 身体朝向和头部 `HeadYaw` 单独更新 |
 | `entity_teleport` | 763–767 提供绝对坐标和字节角度。768 起另带速度、浮点角度与 `Flags`，保留包中的相对量 |
@@ -58,6 +58,8 @@ func stopTracking(v *session.VersionedConn, name string, body []byte, drop func(
 `Yaw`、`Pitch` 和 `HeadYaw` 的单位为度。字节角度按带符号值乘以 `360/256`。例如 `0xc0` 对应 −90 度。`Velocity` 的单位为方块每 tick。通用生成包在 763–772 使用三个有符号短整数除以 8000，773 起使用量化向量。
 
 传送标志的低五位依次表示 X、Y、Z、偏航和俯仰是否相对，接下来三位对应速度分量，`0x100` 表示旋转旧速度。`OnGround` 只在相应包包含该字段时有效。实体传送不带本地玩家的传送编号，无需调用 `ConfirmTeleport`。
+
+1.17 使用 `destroy_entity` 移除单个编号。其他协议的 `entity_destroy` 使用列表，统一通过 `EntityIDs` 读取。26.3 起绝对同步可以包含 `PositionSteps` 和时间偏移，事件的最终坐标为最后一步。旧版有单独的 `spawn_entity_living`，物体和生物编号可能属于不同空间。
 
 ## 元数据与异常输入
 
@@ -84,5 +86,5 @@ func stopTracking(v *session.VersionedConn, name string, body []byte, drop func(
 ## 兼容与验证范围
 
 - 763（Folia 1.20.1）和 767（Paper 1.21.1）覆盖实际生成、移动、传送、攻击、交互取消与放行、隐藏与恢复、移除及重新生成。编号复用、陌生索引和双编号移除另用服务端插件构造的虚拟实体包对照。
-- 763–774 均有独立字节样本。其他协议未运行对应版本真服。
-- `DecodeEntityEvent` 是开发中的接口。回退到 v0.15.0 时可使用 `DecodeClientbound` 按包名读取字段，调用方自行处理版本差异和解码完整性。三个请求方法的签名不变。
+- 1.7 的定点坐标、1.17 的单实体移除、历史元数据和 26.x 的分步位置有独立字节样本。原版服攻击与可见性检查不替代插件取消或代理切换测试。
+- v0.16.0 提供 `DecodeEntityEvent`。回退到 v0.15.0 时可通过 `DecodeClientbound` 按包名读取字段并自行处理。

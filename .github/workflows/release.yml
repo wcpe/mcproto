@@ -8,15 +8,42 @@ name: release
 
 on:
   workflow_dispatch:
+    inputs:
+      matrix:
+        description: '由 checkmatrix -export 生成的脱敏验收摘要'
+        required: true
+        type: string
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
+  compatibility:
+    runs-on: ubuntu-latest
+    env:
+      GOWORK: 'off'
+      GOFLAGS: '-mod=readonly -p=2'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: 核对所选提交的模块与逐版本 mcbot 验收结果
+        env:
+          MATRIX_INPUT: ${{ inputs.matrix }}
+        run: |
+          set -euo pipefail
+          # 不从输入读取下载地址，也不执行验收端提交的可执行文件。
+          module="$RUNNER_TEMP/mcproto.json"
+          (cd "$RUNNER_TEMP" && go mod download -json "github.com/wcpe/mcproto@$GITHUB_SHA") > "$module"
+          printf '%s' "$MATRIX_INPUT" | go run ./cmd/checkmatrix -verify-input "$module"
+
   release:
+    needs: compatibility
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 

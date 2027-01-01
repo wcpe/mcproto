@@ -16,9 +16,9 @@ sidebar_position: 6
 | --- | --- | --- |
 | `block_change` | `BlockEventChange` | 单个世界坐标和 StateID |
 | `multi_block_change` | `BlockEventMultiChange` | 批量世界坐标和 StateID |
-| `acknowledge_player_digging` | `BlockEventDigAcknowledged` | 服务端确认的 sequenceId |
+| `acknowledge_player_digging` | `BlockEventDigAcknowledged` | 1.14.4 至 1.18.2 返回位置、方块状态和 `LegacyAck`，1.19 起返回 `SequenceID` |
 
-批量记录会按区块坐标和 section 内偏移还原世界坐标。正负区块和负坐标都保留。截断包、无效记录和尾部多余字节会返回错误。无关包返回 `known=false`。
+1.7 的单方块 ID 和元数据合并为状态值。批量记录按各版本的区块或区段偏移还原世界坐标。正负区块和负坐标都保留。截断包、无效记录和尾部多余字节会返回错误。无关包返回 `known=false`。
 
 ## 发送操作
 

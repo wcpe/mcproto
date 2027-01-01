@@ -21,6 +21,28 @@ func (c *Conn) PluginChannels() PluginChannels {
 	return PluginChannels{Phase: c.State(), Local: p.declared.Snapshot(), Peer: p.peer.Snapshot()}
 }
 
+// 旧版频道名和公告均使用同一套非命名空间格式。
+func validPayloadChannel(protocol int32, channel string) bool {
+	if protocol < 393 {
+		return wire.ValidLegacyChannel(channel)
+	}
+	return wire.ValidChannel(channel)
+}
+
+func registration(protocol int32, channel string) (register, announcement bool) {
+	if protocol < 393 {
+		return channel == "REGISTER", channel == "REGISTER" || channel == "UNREGISTER"
+	}
+	return channel == wire.RegisterChannel, channel == wire.RegisterChannel || channel == wire.UnregisterChannel
+}
+
+func channelDelta(set *wire.ChannelSet, protocol int32, data []byte, register bool) ([]string, bool, error) {
+	if protocol < 393 {
+		return set.LegacyChanges(data, register)
+	}
+	return set.Changes(data, register)
+}
+
 // 只解析标准的两种公告。未知频道与加载器私有协议必须保留完整的原始数据。
 // 空串作为频道名在协议中非法，这里专门表示重复公告，无需再次分派。
 func (c *Conn) incomingPayload(protocol int32, stage State, r *wire.Reader) (string, []byte, error) {
@@ -31,11 +53,11 @@ func (c *Conn) incomingPayload(protocol int32, stage State, r *wire.Reader) (str
 		return "", nil, err
 	}
 	ch, data, err := readPluginPayload(r, protocol, stage)
-	if err != nil || ch != wire.RegisterChannel && ch != wire.UnregisterChannel {
+	register, announcement := registration(protocol, ch)
+	if err != nil || !announcement {
 		return ch, data, err
 	}
-	register := ch == wire.RegisterChannel
-	delta, _, err := p.peer.Changes(data, register)
+	delta, _, err := channelDelta(&p.peer, protocol, data, register)
 	if err != nil {
 		return "", nil, &PayloadError{protocol, stage, err}
 	}
@@ -43,5 +65,8 @@ func (c *Conn) incomingPayload(protocol int32, stage State, r *wire.Reader) (str
 		return "", nil, nil
 	}
 	p.peer.Apply(delta, register)
+	if protocol < 393 {
+		return ch, wire.EncodeLegacyChannels(delta), nil
+	}
 	return ch, wire.EncodeChannels(delta), nil
 }
