@@ -6,6 +6,7 @@ import (
 	"os"
 
 	"github.com/wcpe/mcproto/internal/wire"
+	"github.com/wcpe/mcproto/profile"
 	"github.com/wcpe/mcproto/schema"
 )
 
@@ -58,6 +59,12 @@ func TraverseConfiguration(c *Conn, reg *schema.Registry, protocol int32, hooks 
 	// 协商链主动发包注入：serverbound custom_payload 直发。
 	sendPayload := func(ch string, data []byte) error {
 		return c.sendPayload(reg, protocol, StateConfiguration, epoch, ch, data)
+	}
+	// 26.4 起原版客户端在配置开始时声明模组列表。空映射仍要编码条数。
+	if profile.For(protocol).LoginOptions {
+		if err := sendPayload("minecraft:mod_list", []byte{0}); err != nil {
+			return fmt.Errorf("configuration mod_list 首发失败: %w", err)
+		}
 	}
 	if hooks.OnStart != nil {
 		if err := hooks.OnStart(sendPayload); err != nil {

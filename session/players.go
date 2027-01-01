@@ -13,19 +13,48 @@ type PlayerEntry struct {
 	Name        string
 	GameMode    int32
 	HasGameMode bool
+	Removed     bool
 }
 
 // ReadPlayers 按 action 位读取每个玩家的可选字段，避免将一次列表更新误读成单一操作。
 func (v *VersionedConn) ReadPlayers(body []byte) ([]PlayerEntry, error) {
 	r := wire.NewReader(body)
-	flags := r.Byte()
+	if v.Protocol > 0 && v.Protocol <= 5 {
+		entry := PlayerEntry{Name: r.String(16), Removed: !r.Bool()}
+		_ = r.Int16()
+		if r.Err() != nil || r.Remaining() != 0 {
+			return nil, fmt.Errorf("协议 %d 旧版玩家列表长度异常", v.Protocol)
+		}
+		return []PlayerEntry{entry}, nil
+	}
+	legacy := v.Protocol > 5 && v.Protocol < 761
+	var flags byte
+	if legacy {
+		// 1.8–1.19.2 一帧只带一个操作码。将共有字段映射到更新位，附加签名在末尾。
+		switch action := r.VarInt(); action {
+		case 0:
+			flags = 1 | 4 | 16 | 32
+		case 1:
+			flags = 4
+		case 2:
+			flags = 16
+		case 3:
+			flags = 32
+		case 4:
+			flags = 0
+		default:
+			return nil, fmt.Errorf("协议 %d 未知玩家列表操作 %d", v.Protocol, action)
+		}
+	} else {
+		flags = r.Byte()
+	}
 	n := r.VarInt()
 	if n < 0 || int(n) > r.Remaining()/16 || r.Err() != nil {
 		return nil, fmt.Errorf("玩家列表长度异常")
 	}
 	out := make([]PlayerEntry, 0, n)
 	for i := int32(0); i < n; i++ {
-		var p PlayerEntry
+		p := PlayerEntry{Removed: legacy && flags == 0}
 		copy(p.UUID[:], r.Bytes(16))
 		if flags&1 != 0 {
 			p.Name = r.String(16)
@@ -71,10 +100,19 @@ func (v *VersionedConn) ReadPlayers(body []byte) ([]PlayerEntry, error) {
 				}
 			}
 		}
-		if v.Protocol == 768 && flags&64 != 0 || v.Protocol >= 769 && flags&128 != 0 {
+		if legacy && flags&1 != 0 && v.Protocol >= 759 && r.Bool() {
+			_ = r.Int64()
+			_ = r.VarBytes()
+			_ = r.VarBytes()
+		}
+		order, hat := byte(64), byte(128)
+		if v.Protocol >= 769 && v.Protocol < 778 {
+			order, hat = hat, order
+		}
+		if v.Protocol >= 768 && flags&order != 0 {
 			_ = r.VarInt()
 		}
-		if v.Protocol >= 769 && flags&64 != 0 {
+		if v.Protocol >= 769 && flags&hat != 0 {
 			_ = r.Bool()
 		}
 		if r.Err() != nil {

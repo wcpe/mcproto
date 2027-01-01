@@ -7,7 +7,7 @@ import (
 	"github.com/wcpe/mcproto/data"
 )
 
-// 校验器本身必须在全部 12 个真实版本上跑通且不误报——
+// 校验器本身必须在全部真实版本上跑通且不误报——
 // 真实数据的干净度即 minecraft-data 的质量基线。
 func TestValidateAllRealVersions(t *testing.T) {
 	for _, proto := range data.Versions {
@@ -20,16 +20,9 @@ func TestValidateAllRealVersions(t *testing.T) {
 			t.Fatalf("%d 装载失败: %v", proto, err)
 		}
 		diags := ValidateRegistry(reg)
-		missing := 0
-		for _, d := range diags {
-			if d.Kind == "missing-type" {
-				missing++
-				if missing <= 3 {
-					t.Logf("%d %s", proto, d.Message)
-				}
-			}
+		if len(diags) != 0 {
+			t.Errorf("%d(%s) 共 %d 条诊断，首条为 %+v", proto, data.GameVersion[proto], len(diags), diags[0])
 		}
-		t.Logf("%d(%s) 诊断 %d 项（missing-type %d）", proto, data.GameVersion[proto], len(diags), missing)
 	}
 }
 
@@ -49,5 +42,19 @@ func TestValidateDetectsDanglingRef(t *testing.T) {
 	}
 	if !found {
 		t.Error("悬空引用未被检出")
+	}
+}
+
+func TestValidateShadowedTypes(t *testing.T) {
+	reg, err := LoadFile([]byte(`{"types":{"missingCodec":"native"},"play":{"toServer":{"types":{"packet_ping":"i32"}},"toClient":{"types":{"packet_ping":["container",[{"name":"response","type":"missingResponse"}]]}}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := map[string]bool{}
+	for _, diag := range ValidateRegistry(reg) {
+		found[diag.Kind] = true
+	}
+	if !found["missing-type"] || !found["unknown-native"] {
+		t.Fatalf("方向覆盖或未实现类型漏检 %v", found)
 	}
 }

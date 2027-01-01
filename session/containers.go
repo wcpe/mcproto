@@ -1,19 +1,26 @@
 package session
 
-import "fmt"
+import (
+	"fmt"
+	"github.com/wcpe/mcproto/profile"
+)
 
 // 容器与物品操作：窗口点击、快捷栏切换、方块放置、创造模式物品设置。
 // 保留既有的槽位输入形态。窗口同步和完整的事务请求由 ContainerItem 描述。
 
-// EmptySlot 供兼容入口构造空槽。WindowClick 会根据版本选择存在标记、零数量或空的 HashedSlot。
+// EmptySlot 空槽位值形态。
+// 1.13.1 及以前的短整数 ID 为 -1 表示空槽，404-765 以 present=false 表示空槽；766-769 的 Slot 以 itemCount=0 作为
+// switch 判别并在真分支才写 itemId，故同时给出 itemCount=0；770+ 的
+// Option<HashedSlot> 由调用方按 nil 写 option=false。
 func EmptySlot() map[string]any {
-	return map[string]any{"present": false, "itemCount": int64(0)}
+	return map[string]any{"blockId": int64(-1), "itemId": int64(-1), "present": false, "itemCount": int64(0)}
 }
 
 // ItemSlot 供兼容入口构造物品。仅旧版物品使用 NBT，组件物品请使用 ContainerItem。
 func ItemSlot(itemID int32, count int8, nbt any) map[string]any {
 	return map[string]any{
-		"present":   true,
+		"present": true,
+		"blockId": int64(itemID), "itemDamage": int64(0),
 		"itemId":    int64(itemID),
 		"itemCount": int64(count),
 		"nbtData":   nbt,
@@ -22,13 +29,31 @@ func ItemSlot(itemID int32, count int8, nbt any) map[string]any {
 
 // PlaceBlock 方块放置/方块交互（use_item_on：主手对 location 方向 direction 点击）。
 func (v *VersionedConn) PlaceBlock(hand int32, x, y, z int32, direction int32, cursorX, cursorY, cursorZ float32, insideBlock bool, sequence int32) error {
+	return v.PlaceBlockWithItem(hand, x, y, z, direction, cursorX, cursorY, cursorZ, insideBlock, sequence, nil)
+}
+
+// PlaceBlockWithItem 在 1.7–1.8 可额外回传客户端手持物品快照，后续协议由服务端取当前物品。
+func (v *VersionedConn) PlaceBlockWithItem(hand, x, y, z, direction int32, cursorX, cursorY, cursorZ float32, insideBlock bool, sequence int32, held map[string]any) error {
+	if err := v.checkHand(hand); err != nil {
+		return err
+	}
+	cursor := func(n float32) any {
+		if v.Protocol <= 210 {
+			return int8(n * 16)
+		}
+		return n
+	}
+	if !profile.For(v.Protocol).Offhand && held == nil {
+		held = EmptySlot()
+	}
 	return v.SendPlay("block_place", map[string]any{
+		"heldItem":    held,
 		"hand":        int64(hand),
 		"location":    PosValue(x, y, z),
 		"direction":   int64(direction),
-		"cursorX":     cursorX,
-		"cursorY":     cursorY,
-		"cursorZ":     cursorZ,
+		"cursorX":     cursor(cursorX),
+		"cursorY":     cursor(cursorY),
+		"cursorZ":     cursor(cursorZ),
 		"insideBlock": insideBlock,
 		// worldBorderHit 为 768+ 新增字段；旧版本 schema 无此字段时编码器忽略多余键。
 		"worldBorderHit": false,
@@ -61,6 +86,21 @@ func (v *VersionedConn) WindowClick(windowID uint8, stateID int32, slot int16, m
 	if !payloadRegistry(v.Reg, v.Protocol) {
 		return ErrPayloadProtocol
 	}
+	f := profile.For(v.Protocol)
+	if f.Transaction {
+		// 兼容入口沿用 stateID 参数传递 16 位交易号，cursorItem 在此表示点击结果。
+		if stateID < -32768 || stateID > 65535 {
+			return ErrContainerField
+		}
+		carry, err := v.legacyClickItem(cursorItem)
+		if err != nil {
+			return err
+		}
+		return v.SendContainerClick(ContainerClick{WindowID: int32(windowID), TransactionID: int16(stateID), Slot: slot, MouseButton: mouseButton, Mode: mode, ClickedItem: carry})
+	}
+	if !f.StateID {
+		stateID = 0
+	}
 	if len(changedSlots) > maxChangedSlots {
 		return ErrContainerField
 	}
@@ -87,6 +127,9 @@ func (v *VersionedConn) SetHeldItem(slot int16) error {
 
 // SetCreativeSlot 创造模式设置物品到槽位（含鼠标 -1）。
 func (v *VersionedConn) SetCreativeSlot(slot int16, item map[string]any) error {
+	if item == nil {
+		item = EmptySlot()
+	}
 	return v.SendPlay("set_creative_slot", map[string]any{
 		"slot": int64(slot),
 		"item": item,
@@ -99,22 +142,28 @@ func (v *VersionedConn) CloseWindow(windowID uint8) error {
 }
 
 // CraftRecipe 合成请求（recipe book 路径——自动化合成的 vanilla 标准方式）。
-// recipe 版本分歧显著：763 为 string 标识符，768+ 为 varint 配方索引——
-// 双键齐发由编码器按 schema 取舍，调用方须传版本对应类型（string 或 int64）。
+// 1.12.1/2 和 1.21.2 起使用数字索引，1.13 至 1.21.1 使用资源名。
 func (v *VersionedConn) CraftRecipe(windowID uint8, recipe any, makeAll bool) error {
 	values := map[string]any{
 		"windowId": int64(windowID),
 		"makeAll":  makeAll,
 	}
-	switch r := recipe.(type) {
-	case string:
-		values["recipe"] = r
-	case int64:
-		values["recipeId"] = r
-	case int32:
-		values["recipeId"] = int64(r)
-	default:
-		return fmt.Errorf("recipe 类型 %T 不支持——763 用 string 标识符、768+ 用 int64 索引", recipe)
+	if v.Protocol < 338 {
+		return fmt.Errorf("%w: 协议 %d 无配方请求", profile.ErrUnsupported, v.Protocol)
+	}
+	if v.Protocol < 393 || v.Protocol >= 768 {
+		id, ok := int64Of(recipe)
+		if !ok || id < 0 || id > 1<<31-1 {
+			return fmt.Errorf("协议 %d 需要有效的配方索引", v.Protocol)
+		}
+		values["recipe"] = id
+		values["recipeId"] = id
+	} else {
+		name, ok := recipe.(string)
+		if !ok || name == "" {
+			return fmt.Errorf("协议 %d 需要配方标识符", v.Protocol)
+		}
+		values["recipe"] = name
 	}
 	return v.SendPlay("craft_recipe_request", values)
 }

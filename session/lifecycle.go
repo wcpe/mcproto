@@ -106,7 +106,12 @@ func (v *VersionedConn) handlePosition(correction PositionCorrection) error {
 		if v.OnTeleport != nil {
 			v.OnTeleport(correction.X, correction.Y, correction.Z)
 		}
-		err = v.ConfirmTeleport(correction.ID)
+		if v.Protocol >= 777 && correction.Flags&31 != 0 {
+			return fmt.Errorf("相对传送需要在 OnCorrection 中基于当前姿态确认")
+		}
+		if v.Protocol >= 107 {
+			err = v.confirmPose(correction.ID, correction.PlayerPose)
+		}
 	}
 	// 回调可以重入读循环。只有成功处理且仍是原来的信号时才能清除，
 	// 即使下一轮收到了同类型的 login，也不能被上轮回调覆盖。

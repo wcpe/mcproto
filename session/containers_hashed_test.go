@@ -4,6 +4,7 @@ import (
 	"net"
 	"testing"
 
+	"github.com/wcpe/mcproto/data"
 	"github.com/wcpe/mcproto/internal/wire"
 	"github.com/wcpe/mcproto/schema"
 	"github.com/wcpe/mcproto/version"
@@ -71,6 +72,9 @@ func roundTripOutboundPlayReg(
 	if r.Remaining() != 0 {
 		t.Fatalf("协议 %d %s 仍余 %d 字节", proto, name, r.Remaining())
 	}
+	if vals == nil && name == "punch" {
+		return map[string]any{}
+	}
 	m, ok := vals.(map[string]any)
 	if !ok {
 		t.Fatalf("协议 %d %s 解码结果类型 %T", proto, name, vals)
@@ -79,7 +83,10 @@ func roundTripOutboundPlayReg(
 }
 
 func TestWindowClickHashedSlotEmptyOption(t *testing.T) {
-	for proto := int32(770); proto <= 774; proto++ {
+	for _, proto := range data.Versions {
+		if proto < 770 {
+			continue
+		}
 		back := roundTripOutboundPlay(t, proto, "window_click", func(vc *VersionedConn) error {
 			return vc.WindowClick(1, 3, 5, 0, ClickNormal, []ChangedSlot{
 				{Location: 1, Item: EmptySlot()},
@@ -121,7 +128,24 @@ func TestWindowClickHashedSlotRejectsNegativeCount(t *testing.T) {
 }
 
 func TestWindowClickLegacySlotStaysPresent(t *testing.T) {
-	for proto := int32(763); proto <= 769; proto++ {
+	for _, proto := range data.Versions {
+		if proto >= 770 {
+			continue
+		}
+		if proto < 755 {
+			back := roundTripOutboundPlay(t, proto, "window_click", func(vc *VersionedConn) error {
+				return vc.WindowClick(1, 23, 5, 0, ClickNormal, nil, ItemSlot(42, 3, nil))
+			})
+			slot, _ := back["item"].(map[string]any)
+			key := "itemId"
+			if proto < 393 {
+				key = "blockId"
+			}
+			if toI64(back["action"]) != 23 || toI64(slot[key]) != 42 || toI64(slot["itemCount"]) != 3 {
+				t.Fatalf("%d 错误交易或物品 %+v", proto, back)
+			}
+			continue
+		}
 		back := roundTripOutboundPlay(t, proto, "window_click", func(vc *VersionedConn) error {
 			return vc.WindowClick(1, 3, 5, 0, ClickNormal, []ChangedSlot{
 				{Location: 1, Item: EmptySlot()},

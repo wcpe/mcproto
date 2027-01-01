@@ -2,6 +2,7 @@ package session
 
 import (
 	"github.com/wcpe/mcproto/internal/wire"
+	"github.com/wcpe/mcproto/profile"
 	"github.com/wcpe/mcproto/schema"
 )
 
@@ -17,11 +18,14 @@ type ContainerChange struct {
 // ContainerClick 是一次点击请求。StateID 来自服务端，ChangedSlots 和 CarriedItem 是本地预测。
 type ContainerClick struct {
 	WindowID, StateID int32
-	Slot              int16
-	MouseButton       int8
-	Mode              ClickMode
-	ChangedSlots      []ContainerChange
-	CarriedItem       ContainerItem
+	// 1.16.5 及以前只发送交易号和点击结果，不提供状态号、变化列表或预测光标。
+	TransactionID int16
+	ClickedItem   ContainerItem
+	Slot          int16
+	MouseButton   int8
+	Mode          ClickMode
+	ChangedSlots  []ContainerChange
+	CarriedItem   ContainerItem
 }
 
 func (c ContainerClick) validHeader() bool {
@@ -44,8 +48,31 @@ func (v *VersionedConn) DecodeContainerClick(body []byte) (ContainerClick, error
 	} else {
 		click.WindowID = int32(r.Byte())
 	}
-	click.StateID, click.Slot = r.VarInt(), r.Int16()
-	click.MouseButton, click.Mode = int8(r.Byte()), ClickMode(r.VarInt())
+	if profile.For(v.Protocol).StateID {
+		click.StateID = r.VarInt()
+	}
+	click.Slot = r.Int16()
+	click.MouseButton = int8(r.Byte())
+	f := profile.For(v.Protocol)
+	if f.Transaction {
+		click.TransactionID = r.Int16()
+	}
+	if f.StateID {
+		click.Mode = ClickMode(r.VarInt())
+	} else {
+		click.Mode = ClickMode(int8(r.Byte()))
+	}
+	if f.Transaction {
+		if !click.validHeader() {
+			return ContainerClick{}, containerReadError(r, ErrContainerField)
+		}
+		var err error
+		click.ClickedItem, err = v.readContainerItem(r, body)
+		if err = containerReadError(r, err); err != nil {
+			return ContainerClick{}, err
+		}
+		return click, nil
+	}
 	n := r.VarInt()
 	if r.Err() != nil || !click.validHeader() || n < 0 || n > maxChangedSlots {
 		return ContainerClick{}, containerReadError(r, ErrContainerField)
@@ -80,10 +107,36 @@ func (v *VersionedConn) SendContainerClick(click ContainerClick) error {
 	if err != nil {
 		return err
 	}
-	w.VarInt(click.StateID)
+	f := profile.For(v.Protocol)
+	if !f.StateID && click.StateID != 0 {
+		return ErrContainerField
+	}
+	if f.Transaction {
+		if len(click.ChangedSlots) != 0 || !click.CarriedItem.zero() {
+			return ErrContainerField
+		}
+		w.Int16(click.Slot)
+		w.Byte(byte(click.MouseButton))
+		w.Int16(click.TransactionID)
+		w.Byte(byte(click.Mode))
+		if err := v.writeClickItem(w, click.ClickedItem); err != nil {
+			return err
+		}
+		return v.sendAt(v.Protocol, StatePlay, w.Bytes())
+	}
+	if click.TransactionID != 0 || !click.ClickedItem.zero() {
+		return ErrContainerField
+	}
+	if f.StateID {
+		w.VarInt(click.StateID)
+	}
 	w.Int16(click.Slot)
 	w.Byte(byte(click.MouseButton))
-	w.VarInt(int32(click.Mode))
+	if f.StateID {
+		w.VarInt(int32(click.Mode))
+	} else {
+		w.Byte(byte(click.Mode))
+	}
 	w.VarInt(int32(len(click.ChangedSlots)))
 	seen := make(map[int16]bool, len(click.ChangedSlots))
 	for _, change := range click.ChangedSlots {
@@ -139,6 +192,14 @@ func (v *VersionedConn) legacyClickItem(m map[string]any) (ContainerItem, error)
 	if m == nil || m["present"] == false {
 		return item, nil
 	}
+	if v.Protocol < 404 {
+		if id, ok := slotNumber(m["blockId"]); ok && id == -1 {
+			return item, nil
+		}
+		if id, ok := slotNumber(m["itemId"]); ok && id == -1 {
+			return item, nil
+		}
+	}
 	count, ok := slotNumber(m["itemCount"])
 	if !ok {
 		return item, ErrContainerItem
@@ -148,6 +209,16 @@ func (v *VersionedConn) legacyClickItem(m map[string]any) (ContainerItem, error)
 	}
 	item.Count = count
 	item.ItemID, ok = slotNumber(m["itemId"])
+	if !ok && v.Protocol < 393 {
+		item.ItemID, ok = slotNumber(m["blockId"])
+	}
+	if raw := m["itemDamage"]; raw != nil {
+		damage, valid := slotNumber(raw)
+		if !valid || damage < -32768 || damage > 32767 {
+			return item, ErrContainerItem
+		}
+		item.Damage = int16(damage)
+	}
 	if !ok || item.ItemID < 0 || count < 0 {
 		return item, ErrContainerItem
 	}

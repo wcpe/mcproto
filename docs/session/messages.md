@@ -28,6 +28,8 @@ if known && err == nil && !msg.Filtered {
 
 样式、悬停和点击内容不拼入正文。未知组件只保留其可读的 `extra`，空字符串和空复合组件返回空文本。`Literal` 仅在所有节点均为字面文本及其组合时为真。JSON 根值 `null` 和已声明存在但只含结束标签的 NBT 显示组件都会返回错误，避免误用原始聊天。此接口不验证聊天签名，也不渲染语言包或聊天装饰。
 
+旧版 `chat` 包按 `position` 区分普通聊天、系统消息和动作栏。没有位置字段时归类为 `MessageChat`。1.19 的 `system_chat` 使用数字类型，1.19.1 起使用叠加标志。发送无签名消息还取决于服务端策略。
+
 ## 样本与兼容边界
 
 [手写对端样本](https://github.com/wcpe/mcproto/blob/main/session/message_test.go) 对照 Java 版 1.20.1、1.21.1 服务端的 `ClientboundPlayerChatPacket`、`ClientboundDisguisedChatPacket`、`ClientboundSystemChatPacket` 和 `ClientboundSetActionBarTextPacket`。测试直接构造 play 下行字节，不使用库内编码器生成预期值。
@@ -39,6 +41,6 @@ if known && err == nil && !msg.Filtered {
 
 `TestDecodeMessageServerComponents` 另用 Paper 1.21.1 的 `ComponentSerialization.CODEC`、`NbtOps` 和 `NbtIo.writeAnyTag` 生成独立组件字节，覆盖混合 `extra`、翻译参数及大整数。所有样本使用合成内容。
 
-其余协议按 763–774 的内置定义做合成包体回归，覆盖 765 的 JSON 到 NBT 切换、767 的聊天类型引用和 770 的玩家聊天全局索引。该覆盖不代表每个版本都跑过真实服务器。
+763–774 的内置定义另有合成包体回归，覆盖 765 的 JSON 到 NBT 切换、767 的聊天类型引用和 770 的玩家聊天全局索引。该覆盖不代表每个版本都跑过真实服务器。
 
 这是新增的会话入口。沿用原有 `HandleFrame` 和 `DecodeClientbound` 的调用方无需改动，回退旧版时须去掉对新符号的引用。通用解释器现在拒绝负数组计数、负注册表引用，以及 `option` 已标记存在但内容为 `TAG_End` 的 `anonymousNbt`。消息观察请仅使用完整解码成功的结果。

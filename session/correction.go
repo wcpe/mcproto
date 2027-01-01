@@ -5,9 +5,13 @@ import (
 	"math"
 
 	"github.com/wcpe/mcproto/internal/wire"
+	"github.com/wcpe/mcproto/profile"
 )
 
 const mcSinScale = 10430.378350470453
+
+// 1.7 服务端下发眼睛高度，上行先写脚底 Y 再写眼睛高度。使用原版 float 转 double。
+const legacyEyeHeight = float64(float32(1.62))
 
 var mcSinTable = func() [65536]float32 {
 	var table [65536]float32
@@ -165,8 +169,18 @@ func (p PlayerPose) validPosition() bool {
 	return finite(p.X) && finite(p.Y) && finite(p.Z)
 }
 
-// ConfirmPosition 将传送确认和绝对姿态回报按顺序一起入队。回报时落地位为假。
+// ConfirmPosition 按协议确认绝对姿态。1.7/1.8 只回报移动，26.3 起只发送含坐标的确认。
 func (v *VersionedConn) ConfirmPosition(id int32, p PlayerPose) error {
+	f := profile.For(v.Protocol)
+	if !f.TeleportID {
+		return v.SendMovement(p, true, true, false, false)
+	}
+	if f.TeleportPose {
+		if !p.validPosition() || !validAngles(p.Yaw, p.Pitch) {
+			return fmt.Errorf("传送确认的坐标或视角必须为有限值")
+		}
+		return v.confirmPose(id, p)
+	}
 	return v.sendMovement(p, true, true, false, false, &id)
 }
 
@@ -182,6 +196,16 @@ func (v *VersionedConn) sendTeleportConfirm(id int32, movement []byte) error {
 	w.VarInt(packet)
 	w.VarInt(id)
 	return v.sendPairAt(v.Protocol, StatePlay, w.Bytes(), movement)
+}
+
+// 26.3 起确认包需要解析相对坐标后的绝对姿态，仅发序号或零值会被服务端拒绝。
+func (v *VersionedConn) confirmPose(id int32, p PlayerPose) error {
+	if !profile.For(v.Protocol).TeleportPose {
+		return v.ConfirmTeleport(id)
+	}
+	return v.SendPlay("teleport_confirm", map[string]any{
+		"teleportId": id, "x": p.X, "y": p.Y, "z": p.Z, "yRot": p.Yaw, "xRot": p.Pitch,
+	})
 }
 
 // SendMovement 按实际变化选择移动、转头或仅落地包。768 起第二位记录水平碰撞。
@@ -210,11 +234,14 @@ func (v *VersionedConn) sendMovement(p PlayerPose, position, look, ground, colli
 	if !ok {
 		return fmt.Errorf("协议 %d 无移动包 %s", v.Protocol, name)
 	}
-	w := wire.NewWriterCap(38)
+	w := wire.NewWriterCap(42)
 	w.VarInt(id)
 	if position {
 		w.Float64(p.X)
 		w.Float64(p.Y)
+		if profile.For(v.Protocol).Stance {
+			w.Float64(p.Y + legacyEyeHeight)
+		}
 		w.Float64(p.Z)
 	}
 	if look {
@@ -225,7 +252,7 @@ func (v *VersionedConn) sendMovement(p PlayerPose, position, look, ground, colli
 	if ground {
 		flags |= 1
 	}
-	if collision && v.Protocol >= 768 {
+	if collision && profile.For(v.Protocol).MovementFlags {
 		flags |= 2
 	}
 	w.Byte(flags)
@@ -244,7 +271,7 @@ func (v *VersionedConn) SendClientInformation(view int) error {
 		return fmt.Errorf("可视距离 %d 不在 2..32 内", view)
 	}
 	phase := "play"
-	if v.Protocol >= 764 {
+	if profile.For(v.Protocol).Configuration {
 		phase = "configuration"
 	}
 	id, ok := v.Reg.PacketID(phase, "toServer", "settings")
@@ -257,10 +284,22 @@ func (v *VersionedConn) SendClientInformation(view int) error {
 	w.Byte(byte(view))
 	w.VarInt(0)
 	w.Bool(true)
-	w.Byte(127)
-	w.VarInt(1)
-	w.Bool(false)
-	w.Bool(true)
+	if profile.For(v.Protocol).Stance {
+		w.Byte(0)    // 难度
+		w.Bool(true) // 显示披风
+	} else {
+		w.Byte(127)
+	}
+	if profile.For(v.Protocol).TeleportID {
+		w.VarInt(1)
+	}
+	if v.Protocol >= 755 {
+		// 1.17 使用 disableTextFiltering，1.18 起语义相反。
+		w.Bool(v.Protocol < 757)
+	}
+	if v.Protocol >= 757 {
+		w.Bool(true)
+	}
 	if v.Protocol >= 768 {
 		w.VarInt(0)
 	}

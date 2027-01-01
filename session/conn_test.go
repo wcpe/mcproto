@@ -2,11 +2,102 @@ package session
 
 import (
 	"bytes"
+	"io"
 	"net"
 	"sync"
 	"testing"
 	"time"
 )
+
+// 登录完成后立即停止 Worker 时，初始区块可能仍在到达。对端应观察到有序离场。
+func TestCloseWithUnreadTCPData(t *testing.T) {
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	for i := 0; i < 8; i++ {
+		client, err := net.DialTimeout("tcp4", ln.Addr().String(), 2*time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		peer, err := ln.Accept()
+		if err != nil {
+			client.Close()
+			t.Fatal(err)
+		}
+		deadline := time.Now().Add(3 * time.Second)
+		_ = client.SetDeadline(deadline)
+		_ = peer.SetDeadline(deadline)
+		c := NewConn(client, 4)
+		data := bytes.Repeat([]byte{1, 1}, 4096)
+		if _, err = peer.Write(data); err != nil {
+			peer.Close()
+			c.Close()
+			t.Fatal(err)
+		}
+		// 只消费第一个字节，保证已有未读下行流量，无需依赖延时。
+		var one [1]byte
+		if _, err = io.ReadFull(client, one[:]); err != nil {
+			peer.Close()
+			c.Close()
+			t.Fatal(err)
+		}
+		closed := make(chan error, 1)
+		go func() { closed <- c.Close() }()
+		_, err = peer.Read(one[:])
+		if err != io.EOF {
+			peer.Close()
+			t.Fatalf("第 %d 次对端未收到正常 EOF，错误类型 %T", i+1, err)
+		}
+		if _, err = peer.Write(data); err != nil {
+			peer.Close()
+			t.Fatal("服务端尾帧被中断")
+		}
+		peer.Close()
+		select {
+		case err := <-closed:
+			if err != nil {
+				t.Fatal(err)
+			}
+		case <-time.After(time.Second):
+			t.Fatal("未完成主动断开")
+		}
+	}
+}
+
+func TestCloseBoundedWhenTCPPeerStaysOpen(t *testing.T) {
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	c, err := Dial(ln.Addr().String(), 2*time.Second, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	peer, err := ln.Accept()
+	if err != nil {
+		c.Close()
+		t.Fatal(err)
+	}
+	defer peer.Close()
+	read := make(chan error, 1)
+	go func() { _, err := c.ReadPayload(make([]byte, 512)); read <- err }()
+	done := make(chan struct{})
+	go func() { c.Close(); c.Close(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("对端没有关闭时回收超时")
+	}
+	if err := <-read; err != net.ErrClosed {
+		t.Fatalf("关闭后仍在投递下行帧 %v", err)
+	}
+	if err := c.Send([]byte{1}); err != ErrConnClosed {
+		t.Fatal("关闭的连接仍接受写入")
+	}
+}
 
 // echoServer 启动一个把收到的字节原样写回的 TCP 服务，返回地址与关闭函数。
 func echoServer(t *testing.T) (string, func()) {

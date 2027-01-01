@@ -19,10 +19,10 @@ import (
 
 type generator struct {
 	cntSeq int
-	reg   *schema.Registry
-	pkg   string
-	state string
-	buf   strings.Builder
+	reg    *schema.Registry
+	pkg    string
+	state  string
+	buf    strings.Builder
 	// simplePackets 静态直译包清单（覆盖率统计与测试锚定用）
 	simplePackets []string
 	bridgePackets []string
@@ -214,15 +214,17 @@ func (g *generator) emitPacket(dir, name string, cont *schema.Container) {
 
 // emitAccessors 实体移动族跨版本访问器方法发射：
 // 生成结构体实现 genproto 根的族接口——消费方单断言即取公共字段，
-// 零反射零分配跨 12 版本统一。形态不匹配（版本漂移）即跳过，
+// 对布局一致的版本提供零反射零分配接口。形态不匹配（版本漂移）即跳过，
 // 消费方断言失败自然回退解释器——正确性永远优先。
 func (g *generator) emitAccessors(dir, name, typeName string, cont *schema.Container) {
 	if dir != "toClient" {
 		return
 	}
 	fieldSet := map[string]bool{}
+	fieldTypes := map[string]schema.Type{}
 	for _, f := range cont.Fields {
 		fieldSet[f.Name] = true
+		fieldTypes[f.Name] = f.Type
 	}
 	has := func(keys ...string) bool {
 		for _, k := range keys {
@@ -232,9 +234,20 @@ func (g *generator) emitAccessors(dir, name, typeName string, cont *schema.Conta
 		}
 		return true
 	}
+	hasGoTypes := func(expected map[string]string) bool {
+		for name, want := range expected {
+			t, ok := fieldTypes[name]
+			if !ok || goType(t) != want {
+				return false
+			}
+		}
+		return true
+	}
 	switch name {
 	case "rel_entity_move":
-		if has("entityId", "dX", "dY", "dZ", "onGround") {
+		if has("entityId", "dX", "dY", "dZ", "onGround") && hasGoTypes(map[string]string{
+			"entityId": "int32", "dX": "int16", "dY": "int16", "dZ": "int16", "onGround": "bool",
+		}) {
 			fmt.Fprintf(&g.buf, "// RelMoveFields 实现 genproto.RelMove。\n")
 			fmt.Fprintf(&g.buf, "func (v *%s) RelMoveFields() (int32, int16, int16, int16, bool) {\n", typeName)
 			g.buf.WriteString("\treturn v.EntityId, v.DX, v.DY, v.DZ, v.OnGround\n}\n\n")
@@ -244,17 +257,23 @@ func (g *generator) emitAccessors(dir, name, typeName string, cont *schema.Conta
 			fmt.Fprintf(&g.buf, "// EntityIDOf 实现 genproto.EntityCarrier。\n")
 			fmt.Fprintf(&g.buf, "func (v *%s) EntityIDOf() int32 { return v.EntityId }\n\n", typeName)
 		}
-		if name == "entity_teleport" && has("x", "y", "z") {
+		if name == "entity_teleport" && has("x", "y", "z") && hasGoTypes(map[string]string{
+			"entityId": "int32", "x": "float64", "y": "float64", "z": "float64",
+		}) {
 			fmt.Fprintf(&g.buf, "// TeleportFields 实现 genproto.EntityTeleport。\n")
 			fmt.Fprintf(&g.buf, "func (v *%s) TeleportFields() (int32, float64, float64, float64) {\n", typeName)
 			g.buf.WriteString("\treturn v.EntityId, v.X, v.Y, v.Z\n}\n\n")
 		}
-		if (name == "entity_move_look" || name == "entity_look") && has("yaw", "pitch") {
+		if (name == "entity_move_look" || name == "entity_look") && has("yaw", "pitch") && hasGoTypes(map[string]string{
+			"entityId": "int32", "yaw": "int8", "pitch": "int8",
+		}) {
 			fmt.Fprintf(&g.buf, "// LookFields 实现 genproto.EntityLook。\n")
 			fmt.Fprintf(&g.buf, "func (v *%s) LookFields() (yaw, pitch int8) {\n", typeName)
 			g.buf.WriteString("\treturn v.Yaw, v.Pitch\n}\n\n")
 		}
-		if name == "entity_move_look" && has("dX", "dY", "dZ") {
+		if name == "entity_move_look" && has("dX", "dY", "dZ", "onGround") && hasGoTypes(map[string]string{
+			"entityId": "int32", "dX": "int16", "dY": "int16", "dZ": "int16", "onGround": "bool",
+		}) {
 			fmt.Fprintf(&g.buf, "// RelMoveFields 实现 genproto.RelMove（位置分量）。\n")
 			fmt.Fprintf(&g.buf, "func (v *%s) RelMoveFields() (int32, int16, int16, int16, bool) {\n", typeName)
 			g.buf.WriteString("\treturn v.EntityId, v.DX, v.DY, v.DZ, v.OnGround\n}\n\n")
@@ -279,6 +298,7 @@ func isSimpleNative(ty schema.Type) bool {
 //   - 原生直译（isSimpleNative）
 //   - Array：元素可生成 且 计数形态可生成（CountType 原生计数前缀 / Count 定长）
 //   - Option：inner 原生直译——bool 前缀+值两相形态
+//
 // 其余（switch/嵌套容器引用/bitfield/nbt/count 引用表达式）仍退场解释器。
 func isGeneratable(ty schema.Type) bool {
 	switch t := ty.(type) {
@@ -372,7 +392,8 @@ func (g *generator) emitNativeRead(f schema.Field) {
 // emitWrite 递归写字节生成：原生直译/数组/可选项三形态。
 // 数组计数形态：定长（无前缀）或原生计数前缀（varint 等）。
 // depth 生成唯一循环变量——嵌套数组（update_light 光掩码实证）
-//  naive i/e 复用会影子塌陷。u8 数组走批量写字节快道。
+//
+//	naive i/e 复用会影子塌陷。u8 数组走批量写字节快道。
 func (g *generator) emitWrite(ty schema.Type, acc, ind string, depth int) {
 	switch t := ty.(type) {
 	case schema.Native:
@@ -430,7 +451,7 @@ func (g *generator) emitRead(ty schema.Type, acc, ind string, depth int) {
 	case *schema.Option:
 		fmt.Fprintf(&g.buf, "%sif r.Bool() {\n", ind)
 		g.cntSeq++
-	tmp := fmt.Sprintf("ov%d", g.cntSeq)
+		tmp := fmt.Sprintf("ov%d", g.cntSeq)
 		fmt.Fprintf(&g.buf, "%s\tvar %s %s\n", ind, tmp, goType(t.Type))
 		g.emitRead(t.Type, tmp, ind+"\t", depth+1)
 		fmt.Fprintf(&g.buf, "%s\t%s = &%s\n", ind, acc, tmp)

@@ -70,7 +70,8 @@ type Registry struct {
 	// 装载期从各状态方向的 packet mapper 提取——版本无关会话层的地基。
 	packets map[string]map[string]map[int32]string
 	// 插件回复可能一帧触发多次发送，装载时同时构造反向索引。
-	packetIDs map[string]map[string]map[string]int32
+	packetIDs   map[string]map[string]map[string]int32
+	packetTypes map[string]map[string]map[string]Type
 }
 
 // PacketID 按状态/方向/语义名反查包 id。
@@ -183,6 +184,20 @@ func LoadProtocol(protocol int32, data []byte) (*Registry, error) {
 			}
 		}
 	}
+	// 全部类型装载后再解引用。直接按方向索引，避免每个包都遍历外层 container。
+	reg.packetTypes = make(map[string]map[string]map[string]Type, len(reg.packets))
+	for state, dirs := range reg.packetIDs {
+		reg.packetTypes[state] = make(map[string]map[string]Type, len(dirs))
+		for dir, ids := range dirs {
+			bodies := make(map[string]Type, len(ids))
+			for packet := range ids {
+				if body, ok := reg.resolvePacketBody(state, dir, packet); ok {
+					bodies[packet] = body
+				}
+			}
+			reg.packetTypes[state][dir] = bodies
+		}
+	}
 	return reg, nil
 }
 
@@ -224,6 +239,11 @@ func (r *Registry) LookupDir(state, dir, name string) (Type, bool) {
 // PacketType 按状态/方向/语义名解析 packet 参数类型。
 // packet_<name> 未必存在：公共包体常以 packet_common_* 命名，必须经 params switch 解析。
 func (r *Registry) PacketType(state, dir, name string) (Type, bool) {
+	t, ok := r.packetTypes[state][dir][name]
+	return t, ok
+}
+
+func (r *Registry) resolvePacketBody(state, dir, name string) (Type, bool) {
 	t, ok := r.LookupDir(state, dir, "packet")
 	if !ok {
 		return nil, false
@@ -260,6 +280,10 @@ func (r *Registry) resolveDirType(state, dir string, ty Type) Type {
 			return ty
 		}
 		name := string(native)
+		// 原生包体（例如 26.3 的 punch 是 void）不能继续解析到声明占位符 native。
+		if IsNative(name) {
+			return ty
+		}
 		if next, ok := r.dirTypes[state][dir][name]; ok {
 			ty = next
 			continue
@@ -388,8 +412,9 @@ var natives = map[string]bool{
 	"f32": true, "f64": true,
 	"varint": true, "varlong": true, "varmint": true,
 	"string": true, "pstring": true, "buffer": true, "restBuffer": true,
-	"UUID": true, "nbt": true, "anonymousNbt": true, "anonOptionalNbt": true, "optionalNbt": true, "void": true,
-	"bitflags": true, "slot": false, // slot 在各版本定义为命名类型而非原生
+	"UUID": true, "nbt": true, "compressedNbt": true, "anonymousNbt": true, "anonOptionalNbt": true, "optionalNbt": true, "void": true,
+	"bitflags": true, "entityDelta": true, "entityDeltaV2": true,
+	"lpVec3": true, "nullableVarInt": true, "slot": false, // slot 在各版本定义为命名类型而非原生
 }
 
 // IsNative 判断名字是否原生类型。
@@ -508,11 +533,27 @@ func readNative(reg *Registry, name string, r *wire.Reader, sc *scope) (any, err
 		return r.Rest(), r.Err()
 	case "buffer":
 		return r.Rest(), r.Err() // 裸 buffer 无计数语义时读完（计数形态走 Buffer 构造子）
+	case "compressedNbt":
+		return nbt.ReadCompressed(r), r.Err()
+	case "nullableVarInt":
+		v := r.VarInt()
+		if r.Err() != nil {
+			return nil, r.Err()
+		}
+		if v == 0 {
+			return nil, nil
+		}
+		if v < 0 {
+			return nil, fmt.Errorf("nullableVarInt 为负数: %d", v)
+		}
+		return v - 1, nil
+	case "entityDelta", "entityDeltaV2":
+		return readEntityDelta(r, name == "entityDeltaV2")
 	case "nbt", "optionalNbt", "anonymousNbt", "anonOptionalNbt":
 		v := nbt.ReadTagged(r, name == "nbt" || name == "optionalNbt")
 		return v, r.Err()
 	case "lpVec3":
-		// 1.21.2+ 量化速度向量（spawn_entity velocity）：
+		// 1.21.9+ 量化速度向量（spawn_entity velocity）：
 		// 首字节含 scale 低 2 位与续位标记，48 位打包三分量，
 		// 大 scale 时续 varint。零向量特判单字节 0。
 		a := r.Byte()
@@ -559,6 +600,110 @@ func readNative(reg *Registry, name string, r *wire.Reader, sc *scope) (any, err
 		return Read(reg, t, r, sc)
 	}
 	return nil, fmt.Errorf("未知类型: %s", name)
+}
+
+// readEntityDelta 解码 26.3+ 的实体相对位移。properties 的最低位是 onGround，
+// 其余位是 step 数量。step 数为零时使用单组三个 short 的线性布局，
+// 大于零时每个 step 先写 tick 偏移，再写三个 short。26.4 的 V2 在 stepped
+// 布局前额外带 startImmediately 标志。
+func readEntityDelta(r *wire.Reader, v2 bool) (any, error) {
+	properties := r.VarInt()
+	if r.Err() != nil {
+		return nil, r.Err()
+	}
+	if properties < 0 {
+		r.Fail(fmt.Errorf("entityDelta properties 为负数: %d", properties))
+		return nil, r.Err()
+	}
+	stepCount := int(properties >> 1)
+	out := map[string]any{"onGround": properties&1 != 0}
+	if stepCount == 0 {
+		out["steps"] = []any{map[string]any{
+			"dX": r.Int16(), "dY": r.Int16(), "dZ": r.Int16(), "ticks": int32(0),
+		}}
+		if err := r.Err(); err != nil {
+			return nil, err
+		}
+		return out, nil
+	}
+	if v2 {
+		out["startImmediately"] = r.Bool()
+		if err := r.Err(); err != nil {
+			return nil, err
+		}
+	}
+	// 每一步至少有一个 VarInt 和三个 short，分配前先校验包体。
+	if stepCount > r.Remaining()/7 {
+		r.Fail(fmt.Errorf("entityDelta 步数与包长不符: %d", stepCount))
+		return nil, r.Err()
+	}
+	out["stepped"] = true
+	steps := make([]any, 0, stepCount)
+	for i := 0; i < stepCount; i++ {
+		ticks := r.VarInt()
+		step := map[string]any{"ticks": ticks, "dX": r.Int16(), "dY": r.Int16(), "dZ": r.Int16()}
+		if err := r.Err(); err != nil {
+			return nil, fmt.Errorf("entityDelta step %d: %w", i, err)
+		}
+		steps = append(steps, step)
+	}
+	out["steps"] = steps
+	return out, nil
+}
+
+func writeEntityDelta(w *wire.Writer, value any, v2 bool) error {
+	m, ok := value.(map[string]any)
+	if !ok {
+		return fmt.Errorf("entityDelta 需要 map[string]any")
+	}
+	onGround, _ := m["onGround"].(bool)
+	steps, ok := m["steps"].([]any)
+	if !ok || len(steps) == 0 {
+		return fmt.Errorf("entityDelta 需要非空 steps")
+	}
+	if len(steps) > math.MaxInt32>>1 {
+		return fmt.Errorf("entityDelta 步数溢出")
+	}
+	stepped, _ := m["stepped"].(bool)
+	_, hasStart := m["startImmediately"]
+	linear := !stepped && !(v2 && hasStart) && len(steps) == 1 && toInt64(stepValue(steps[0], "ticks")) == 0
+	stepCount := 0
+	if !linear {
+		stepCount = len(steps)
+	}
+	properties := int32(stepCount << 1)
+	if onGround {
+		properties |= 1
+	}
+	w.VarInt(properties)
+	if !linear && v2 {
+		startImmediately, _ := m["startImmediately"].(bool)
+		w.Bool(startImmediately)
+	}
+	for i, raw := range steps {
+		if !linear {
+			ticks, ok := mapperInt64(stepValue(raw, "ticks"))
+			if !ok || ticks < math.MinInt32 || ticks > math.MaxInt32 {
+				return fmt.Errorf("entityDelta 第 %d 步 ticks 非法", i)
+			}
+			w.VarInt(int32(ticks))
+		}
+		for _, key := range [...]string{"dX", "dY", "dZ"} {
+			n, ok := mapperInt64(stepValue(raw, key))
+			if !ok || n < math.MinInt16 || n > math.MaxInt16 {
+				return fmt.Errorf("entityDelta 第 %d 步 %s 非法", i, key)
+			}
+			w.Int16(int16(n))
+		}
+	}
+	return nil
+}
+
+func stepValue(raw any, key string) any {
+	if m, ok := raw.(map[string]any); ok {
+		return m[key]
+	}
+	return nil
 }
 
 func readContainer(reg *Registry, c *Container, r *wire.Reader, parent *scope) (any, error) {
@@ -671,6 +816,12 @@ func readBuffer(reg *Registry, b *Buffer, r *wire.Reader, sc *scope) (any, error
 		v, err := Read(reg, b.CountType, r, sc)
 		if err != nil {
 			return nil, err
+		}
+		count = toInt64(v)
+	case b.CountExpr != "":
+		v, ok := sc.get(b.CountExpr)
+		if !ok {
+			return nil, fmt.Errorf("buffer 长度引用字段 %s 不在作用域", b.CountExpr)
 		}
 		count = toInt64(v)
 	default:
@@ -1182,6 +1333,21 @@ func writeNative(reg *Registry, name string, v any, w *wire.Writer, sc *scope) e
 		if b, ok := v.([]byte); ok {
 			w.Write(b)
 		}
+	case "compressedNbt":
+		return nbt.WriteCompressed(w, v)
+	case "nullableVarInt":
+		if v == nil {
+			w.VarInt(0)
+			return nil
+		}
+		value, ok := mapperInt64(v)
+		if !ok || value < 0 || value >= math.MaxInt32 {
+			return fmt.Errorf("nullableVarInt 超出无符号范围: %d", value)
+		}
+		w.VarInt(int32(value + 1))
+		return nil
+	case "entityDelta", "entityDeltaV2":
+		return writeEntityDelta(w, v, name == "entityDeltaV2")
 	case "nbt", "optionalNbt", "anonymousNbt", "anonOptionalNbt":
 		return nbt.WriteTagged(w, v, name == "nbt" || name == "optionalNbt")
 	case "void":
@@ -1327,7 +1493,15 @@ func ReadLenient(reg *Registry, ty Type, r *wire.Reader) (any, error) {
 			}
 			break
 		}
-		out[f.Name] = val
+		if f.Anon {
+			if fields, ok := val.(map[string]any); ok {
+				for key, field := range fields {
+					out[key] = field
+				}
+			}
+		} else {
+			out[f.Name] = val
+		}
 		if bf := resolveBitflags(reg, f.Type); bf != nil {
 			if sc.bitflags == nil {
 				sc.bitflags = map[string]*Bitflags{}

@@ -194,3 +194,54 @@ func TestReadModernKickReason(t *testing.T) {
 		}
 	}
 }
+
+func TestPlayerListLegacyActions(t *testing.T) {
+	for _, protocol := range []int32{4, 5, 47, 107, 340, 404, 754, 755, 759, 760} {
+		v := VersionedConn{Protocol: protocol}
+		w := wire.NewWriterCap(50)
+		if protocol <= 5 {
+			w.String("Sample")
+			w.Bool(true)
+			w.Int16(7)
+		} else {
+			w.VarInt(0)
+			w.VarInt(1)
+			w.Write(make([]byte, 16))
+			w.String("Sample")
+			w.VarInt(0)
+			w.VarInt(3)
+			w.VarInt(22)
+			w.Bool(false)
+			if protocol >= 759 {
+				w.Bool(false)
+			}
+		}
+		entries, err := v.ReadPlayers(w.Bytes())
+		if err != nil || len(entries) != 1 || entries[0].Name != "Sample" || (protocol > 5 && entries[0].GameMode != 3) {
+			t.Fatalf("%d 旧版列表 %+v %v", protocol, entries, err)
+		}
+		if _, err = v.ReadPlayers(w.Bytes()[:len(w.Bytes())-1]); err == nil {
+			t.Errorf("%d 截断未拒绝", protocol)
+		}
+		if protocol > 5 {
+			entries, err = v.ReadPlayers(append([]byte{4, 1}, make([]byte, 16)...))
+			if err != nil || len(entries) != 1 || !entries[0].Removed {
+				t.Errorf("%d 未识别移除玩家", protocol)
+			}
+		}
+	}
+}
+
+func TestPlayerListPriorityFlags(t *testing.T) {
+	for _, p := range []int32{768, 769, 777, 778, 779} {
+		flag := byte(64)
+		if p >= 769 && p < 778 {
+			flag = 128
+		}
+		body := append([]byte{flag, 1}, make([]byte, 16)...)
+		got, err := (&VersionedConn{Protocol: p}).ReadPlayers(append(body, 0xac, 2))
+		if err != nil || len(got) != 1 {
+			t.Errorf("%d 玩家顺序位解析错误 %v", p, err)
+		}
+	}
+}

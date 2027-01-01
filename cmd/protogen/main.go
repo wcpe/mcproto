@@ -8,6 +8,11 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/wcpe/mcproto/data"
 
 	"github.com/wcpe/mcproto/schema"
 )
@@ -17,7 +22,18 @@ func main() {
 	out := flag.String("out", "", "输出目录")
 	pkg := flag.String("pkg", "gen", "生成包名")
 	state := flag.String("state", "play", "目标状态（play/login/status/handshaking）")
+	list := flag.Bool("list", false, "列出清单中已导入的协议号，包含待验收版本")
 	flag.Parse()
+	if *list {
+		ids := make([]string, 0)
+		for _, spec := range data.ImportedVersionManifest() {
+			ids = append(ids, strconv.Itoa(int(spec.Protocol)))
+		}
+		// 保持与以文件名排序的历史生成结果一致。
+		sort.Strings(ids)
+		fmt.Println(strings.Join(ids, " "))
+		return
+	}
 	if *in == "" || *out == "" {
 		fmt.Fprintln(os.Stderr, "用法: protogen -in protocol.json -out <dir> [-pkg gen] [-state play]")
 		os.Exit(2)

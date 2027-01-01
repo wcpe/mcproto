@@ -7,164 +7,15 @@ package genproto_test
 // 任何字段类型映射错误（如历史 i16 错编 varint）在此必现形。
 
 import (
-	"reflect"
 	"bytes"
 	"fmt"
+	"reflect"
 	"testing"
 
 	"github.com/wcpe/mcproto/data"
-	"github.com/wcpe/mcproto/genproto/p763"
-	"github.com/wcpe/mcproto/genproto/p764"
-	"github.com/wcpe/mcproto/genproto/p765"
-	"github.com/wcpe/mcproto/genproto/p766"
-	"github.com/wcpe/mcproto/genproto/p767"
-	"github.com/wcpe/mcproto/genproto/p768"
-	"github.com/wcpe/mcproto/genproto/p769"
-	"github.com/wcpe/mcproto/genproto/p770"
-	"github.com/wcpe/mcproto/genproto/p771"
-	"github.com/wcpe/mcproto/genproto/p772"
-	"github.com/wcpe/mcproto/genproto/p773"
-	"github.com/wcpe/mcproto/genproto/p774"
 	"github.com/wcpe/mcproto/internal/wire"
 	"github.com/wcpe/mcproto/schema"
 )
-
-type codecEntry struct {
-	ID     int32
-	New    func() any
-	Encode func(w *wire.Writer, v any)
-	Decode func(r *wire.Reader, v any)
-}
-
-func versionCodecs(proto int32) map[string]codecEntry {
-	conv := func(m map[string]struct {
-		ID     int32
-		New    func() any
-		Encode func(w *wire.Writer, v any)
-		Decode func(r *wire.Reader, v any)
-	}) map[string]codecEntry {
-		out := make(map[string]codecEntry, len(m))
-		for k, v := range m {
-			out[k] = codecEntry(v)
-		}
-		return out
-	}
-	_ = conv
-	switch proto {
-	case 763:
-		return conv763()
-	case 764:
-		return conv764()
-	case 765:
-		return conv765()
-	case 766:
-		return conv766()
-	case 767:
-		return conv767()
-	case 768:
-		return conv768()
-	case 769:
-		return conv769()
-	case 770:
-		return conv770()
-	case 771:
-		return conv771()
-	case 772:
-		return conv772()
-	case 773:
-		return conv773()
-	case 774:
-		return conv774()
-	}
-	return nil
-}
-
-// 逐版本转换函数：生成包 SimpleCodec 与本地 codecEntry 结构相同但类型不同名，
-// 逐版本写显式转换（生成类型导出后即可泛化——首版显式直白）。
-func conv763() map[string]codecEntry {
-	out := make(map[string]codecEntry, len(p763.Codecs))
-	for k, v := range p763.Codecs {
-		out[k] = codecEntry(v)
-	}
-	return out
-}
-func conv764() map[string]codecEntry {
-	out := make(map[string]codecEntry, len(p764.Codecs))
-	for k, v := range p764.Codecs {
-		out[k] = codecEntry(v)
-	}
-	return out
-}
-func conv765() map[string]codecEntry {
-	out := make(map[string]codecEntry, len(p765.Codecs))
-	for k, v := range p765.Codecs {
-		out[k] = codecEntry(v)
-	}
-	return out
-}
-func conv766() map[string]codecEntry {
-	out := make(map[string]codecEntry, len(p766.Codecs))
-	for k, v := range p766.Codecs {
-		out[k] = codecEntry(v)
-	}
-	return out
-}
-func conv767() map[string]codecEntry {
-	out := make(map[string]codecEntry, len(p767.Codecs))
-	for k, v := range p767.Codecs {
-		out[k] = codecEntry(v)
-	}
-	return out
-}
-func conv768() map[string]codecEntry {
-	out := make(map[string]codecEntry, len(p768.Codecs))
-	for k, v := range p768.Codecs {
-		out[k] = codecEntry(v)
-	}
-	return out
-}
-func conv769() map[string]codecEntry {
-	out := make(map[string]codecEntry, len(p769.Codecs))
-	for k, v := range p769.Codecs {
-		out[k] = codecEntry(v)
-	}
-	return out
-}
-func conv770() map[string]codecEntry {
-	out := make(map[string]codecEntry, len(p770.Codecs))
-	for k, v := range p770.Codecs {
-		out[k] = codecEntry(v)
-	}
-	return out
-}
-func conv771() map[string]codecEntry {
-	out := make(map[string]codecEntry, len(p771.Codecs))
-	for k, v := range p771.Codecs {
-		out[k] = codecEntry(v)
-	}
-	return out
-}
-func conv772() map[string]codecEntry {
-	out := make(map[string]codecEntry, len(p772.Codecs))
-	for k, v := range p772.Codecs {
-		out[k] = codecEntry(v)
-	}
-	return out
-}
-func conv773() map[string]codecEntry {
-	out := make(map[string]codecEntry, len(p773.Codecs))
-	for k, v := range p773.Codecs {
-		out[k] = codecEntry(v)
-	}
-	return out
-}
-func conv774() map[string]codecEntry {
-	out := make(map[string]codecEntry, len(p774.Codecs))
-	for k, v := range p774.Codecs {
-		out[k] = codecEntry(v)
-	}
-	return out
-}
 
 // sampleValue 按原生类型构造确定性样本（解释器取值惯例）。
 // 种子按字段序变化，杜绝全零样本掩盖字节序错误。
@@ -224,7 +75,8 @@ func sampleTypedValue(ty schema.Type, seed int) any {
 
 func TestByteExactGeneratedVsInterp(t *testing.T) {
 	totalChecked := 0
-	for _, proto := range data.Versions {
+	for _, spec := range data.ImportedVersionManifest() {
+		proto := spec.Protocol
 		raw, err := data.Protos.ReadFile(fmt.Sprintf("protos/%d.json", proto))
 		if err != nil {
 			t.Fatalf("%d 数据缺失", proto)
@@ -233,7 +85,7 @@ func TestByteExactGeneratedVsInterp(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%d 装载失败", proto)
 		}
-		codecs := versionCodecs(proto)
+		codecs := versionCodecs[proto]
 		if len(codecs) == 0 {
 			t.Errorf("%d 无生成 codec——生成管线退化", proto)
 			continue
@@ -242,6 +94,10 @@ func TestByteExactGeneratedVsInterp(t *testing.T) {
 		for key, codec := range codecs {
 			dir := key[:bytes.IndexByte([]byte(key), '/')]
 			name := key[len(dir)+1:]
+			if id, ok := reg.PacketID("play", dir, name); !ok || id != codec.ID {
+				t.Errorf("%d %s 静态包号 %d 与协议表不匹配", proto, key, codec.ID)
+				continue
+			}
 			ty, ok := reg.LookupDir("play", dir, "packet_"+name)
 			if !ok {
 				t.Errorf("%d %s schema 类型缺失", proto, key)
@@ -283,8 +139,15 @@ func TestByteExactGeneratedVsInterp(t *testing.T) {
 			genOut := codec.New()
 			rg := wire.NewReader(wi.Bytes())
 			codec.Decode(rg, genOut)
+			if rg.Err() != nil || ri.Err() != nil || rg.Remaining() != 0 || ri.Remaining() != 0 {
+				t.Errorf("%d %s 解码未精确消费包体", proto, key)
+				continue
+			}
 			assertFieldsEqual(genOut, interpOut, cont, t, proto, key)
 			versionChecked++
+		}
+		if versionChecked == 0 {
+			t.Errorf("协议 %d 没有字节级对拍样本", proto)
 		}
 		t.Logf("协议 %d: %d 个直译包字节级对拍通过", proto, versionChecked)
 		totalChecked += versionChecked

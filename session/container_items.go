@@ -6,12 +6,15 @@ import (
 
 	"github.com/wcpe/mcproto/internal/nbt"
 	"github.com/wcpe/mcproto/internal/wire"
+	"github.com/wcpe/mcproto/profile"
 	"github.com/wcpe/mcproto/schema"
 )
 
-// ContainerItem 是窗口中的一组物品，零值为空槽。763..765 使用 NBT，766 起使用组件补丁。
+// ContainerItem 是窗口中的一组物品，零值为空槽。765 及以前使用 NBT，766 起使用组件补丁。
 type ContainerItem struct {
-	ItemID            int32
+	ItemID int32
+	// Damage 保存 1.7 至 1.12.2 的物品数据值。
+	Damage            int16
 	Count             int32
 	NBT               map[string]any
 	Components        []ContainerComponent
@@ -29,22 +32,44 @@ type ContainerComponent struct {
 // Empty 报告槽位中是否没有物品。
 func (item ContainerItem) Empty() bool { return item.Count == 0 }
 
+func (item ContainerItem) zero() bool {
+	return item.Empty() && item.ItemID == 0 && item.Damage == 0 && item.NBT == nil && len(item.Components)+len(item.RemovedComponents) == 0
+}
+
 func (v *VersionedConn) readContainerItem(r *wire.Reader, body []byte) (ContainerItem, error) {
 	var item ContainerItem
 	if v.Protocol < 766 {
-		switch r.Byte() {
-		case 0:
-			return item, nil
-		case 1:
-		default:
-			return item, ErrContainerItem
+		layout := profile.For(v.Protocol).Slots
+		if layout < profile.Present {
+			item.ItemID = int32(r.Int16())
+			if item.ItemID == -1 {
+				item.ItemID = 0
+				return item, nil
+			}
+		} else {
+			switch r.Byte() {
+			case 0:
+				return item, nil
+			case 1:
+			default:
+				return item, ErrContainerItem
+			}
+			item.ItemID = r.VarInt()
 		}
-		item.ItemID = r.VarInt()
 		item.Count = int32(int8(r.Byte()))
 		if item.ItemID < 0 || item.Count <= 0 {
 			return item, ErrContainerItem
 		}
-		if tag := nbt.ReadTagged(r, v.Protocol == 763); tag != nil {
+		if layout < profile.FlatID {
+			item.Damage = r.Int16()
+		}
+		var tag any
+		if layout == profile.CompressedNBT {
+			tag = nbt.ReadCompressed(r)
+		} else {
+			tag = nbt.ReadTagged(r, v.Protocol < 764)
+		}
+		if tag != nil {
 			var ok bool
 			item.NBT, ok = tag.(map[string]any)
 			if !ok {
@@ -189,10 +214,10 @@ func consumeComponent(reg *schema.Registry, ty schema.Type, r *wire.Reader) erro
 }
 
 func (v *VersionedConn) writeClickItem(w *wire.Writer, item ContainerItem) error {
-	if item.Count < 0 || item.ItemID < 0 {
+	if item.Count < 0 || item.ItemID < 0 || item.Damage != 0 && (v.Protocol >= 393 || item.Empty()) {
 		return ErrContainerItem
 	}
-	if item.Empty() && (item.ItemID != 0 || item.NBT != nil || len(item.Components)+len(item.RemovedComponents) > 0) {
+	if item.Empty() && !item.zero() {
 		return ErrContainerItem
 	}
 	switch {
@@ -200,15 +225,40 @@ func (v *VersionedConn) writeClickItem(w *wire.Writer, item ContainerItem) error
 		if len(item.Components)+len(item.RemovedComponents) != 0 || item.Count > 127 {
 			return ErrContainerItem
 		}
-		w.Bool(!item.Empty())
-		if item.Empty() {
+		layout := profile.For(v.Protocol).Slots
+		if layout < profile.Present {
+			if item.Empty() {
+				w.Int16(-1)
+				return nil
+			}
+			if item.ItemID > 32767 {
+				return ErrContainerItem
+			}
+			w.Int16(int16(item.ItemID))
+		} else {
+			w.Bool(!item.Empty())
+			if item.Empty() {
+				return nil
+			}
+			w.VarInt(item.ItemID)
+		}
+		w.Byte(byte(item.Count))
+		if layout < profile.FlatID {
+			w.Int16(item.Damage)
+		}
+		if layout == profile.CompressedNBT {
+			if item.NBT == nil {
+				w.Int16(-1)
+				return nil
+			}
+			if err := nbt.WriteCompressed(w, item.NBT); err != nil {
+				return ErrContainerItem
+			}
 			return nil
 		}
-		w.VarInt(item.ItemID)
-		w.Byte(byte(item.Count))
 		if item.NBT == nil {
 			w.Byte(0)
-		} else if err := nbt.WriteTagged(w, item.NBT, v.Protocol == 763); err != nil {
+		} else if err := nbt.WriteTagged(w, item.NBT, v.Protocol < 764); err != nil {
 			return ErrContainerItem
 		}
 		return nil

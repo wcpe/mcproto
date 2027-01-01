@@ -285,6 +285,27 @@ func TestBufferCountTypeRoundtrip(t *testing.T) {
 	}
 }
 
+func TestBufferFieldReferenceRoundtrip(t *testing.T) {
+	ty := mustParse(t, `["container",[{"name":"dataLength","type":"i32"},{"name":"data","type":["buffer",{"count":"dataLength"}]}]]`)
+	reg := regWith(t, map[string]string{})
+	v := map[string]any{"dataLength": int32(4), "data": []byte{1, 2, 3, 4}}
+	w := wire.NewWriterCap(16)
+	if err := Write(reg, ty, v, w, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(w.Bytes(), []byte{0, 0, 0, 4, 1, 2, 3, 4}) {
+		t.Errorf("字段引用 buffer 字节 %x", w.Bytes())
+	}
+	out, err := Read(reg, ty, wire.NewReader(w.Bytes()), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := out.(map[string]any)
+	if got["dataLength"] != int32(4) || !bytes.Equal(got["data"].([]byte), v["data"].([]byte)) {
+		t.Errorf("字段引用 buffer 往返 %v", got)
+	}
+}
+
 func TestMetadataLoopRoundtrip(t *testing.T) {
 	ty := mustParse(t, `["entityMetadataLoop",{"endVal":255,"type":"i8"}]`)
 	reg := regWith(t, map[string]string{})

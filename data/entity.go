@@ -22,10 +22,21 @@ type EntityType struct {
 
 // LookupEntity 在指定协议号的注册表中按类型编号查询，越界或未收录时返回 false。
 func LookupEntity(protocol, id int32) (EntityType, bool) {
-	idx := uint32(protocol - 763)
-	if idx >= uint32(len(entityTypes)) || uint32(id) >= uint32(len(entityTypes[idx])) {
+	return lookupEntity(entityTypes[protocol], id)
+}
+
+// LookupObject 查询 spawn_entity 的类型。1.14 之前它和 spawn_entity_living 使用不同编号。
+func LookupObject(protocol, id int32) (EntityType, bool) {
+	if types, ok := objectTypes[protocol]; ok {
+		return lookupEntity(types, id)
+	}
+	return LookupEntity(protocol, id)
+}
+
+func lookupEntity(types []EntityType, id int32) (EntityType, bool) {
+	if id < 0 || id >= int32(len(types)) {
 		return EntityType{}, false
 	}
-	e := entityTypes[idx][id]
+	e := types[id]
 	return e, e.Name != ""
 }

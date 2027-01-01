@@ -33,3 +33,25 @@ func TestDiffPacketsFacts(t *testing.T) {
 		t.Errorf("自比应零差异: %v", self)
 	}
 }
+
+func TestSameTableDifferentRuleField(t *testing.T) {
+	reg := version.NewRegistry()
+	a, err := reg.Load(778)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := reg.Load(779)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(diffPackets(a, b, "play", "toServer")) != 0 {
+		t.Fatal("26.4.1 不应更改上行包表")
+	}
+	diff := diffFields(a, b, "play", "toServer")
+	if len(diff) != 1 || !strings.Contains(diff[0], "set_game_rule") || !strings.Contains(diff[0], "id=varint") {
+		t.Fatalf("26.4.1 的规则编号变化未被单独识别 %v", diff)
+	}
+	if len(diffFields(a, a, "play", "toServer")) != 0 || len(diffTypes(b, b)) != 0 {
+		t.Fatal("相同 schema 出现伪差异")
+	}
+}

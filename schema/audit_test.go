@@ -21,17 +21,19 @@ func TestAuditNativeCoverage(t *testing.T) {
 		"bool": true, "i8": true, "u8": true, "i16": true, "u16": true,
 		"i32": true, "u32": true, "i64": true, "u64": true, "f32": true, "f64": true,
 		"varint": true, "varlong": true, "string": true, "pstring": true,
-		"UUID": true, "nbt": true, "optionalNbt": true, "anonymousNbt": true,
+		"UUID": true, "nbt": true, "compressedNbt": true, "optionalNbt": true, "anonymousNbt": true,
 		"anonOptionalNbt": true, "restBuffer": true, "void": true,
 		"entityMetadataLoop": true, "topBitSetTerminatedArray": true,
 		"registryEntryHolder": true, "registryEntryHolderSet": true,
 		"array": true, "container": true, "switch": true, "mapper": true,
 		"bitfield": true, "buffer": true, "option": true, "count": true, "bitflags": true,
+		"entityDelta": true, "entityDeltaV2": true, "nullableVarInt": true,
 		"lpVec3": true,
 	}
 	// 各版本 types 里值为 "native" 的命名类型清单 vs 已知盲区比对
 	found := map[string][]int{}
-	for proto := range data.GameVersion {
+	for _, spec := range data.ImportedVersionManifest() {
+		proto := spec.Protocol
 		raw, err := data.Protos.ReadFile(fmt.Sprintf("protos/%d.json", proto))
 		if err != nil {
 			t.Fatalf("读取 %d 失败: %v", proto, err)

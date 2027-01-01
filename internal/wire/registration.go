@@ -17,10 +17,19 @@ var ErrChannelLimit = errors.New("频道集合超过容量")
 
 // EncodeChannels 对本地列表按首次出现的顺序去重。先校验单项，避免嵌入的 NUL 注入新频道。
 func EncodeChannels(names []string) []byte {
+	return encodeChannels(names, ValidChannel)
+}
+
+// EncodeLegacyChannels 编码早期 REGISTER 公告。
+func EncodeLegacyChannels(names []string) []byte {
+	return encodeChannels(names, ValidLegacyChannel)
+}
+
+func encodeChannels(names []string, valid func(string) bool) []byte {
 	seen := make(map[string]struct{}, len(names))
 	var b []byte
 	for _, name := range names {
-		if !ValidChannel(name) {
+		if !valid(name) {
 			continue
 		}
 		if _, ok := seen[name]; ok {
@@ -38,7 +47,7 @@ func EncodeChannels(names []string) []byte {
 
 // ParseChannels 解码独立的公告，不依赖会话中已有的频道。
 func ParseChannels(data []byte) []string {
-	names, _, _ := scanChannels(data, nil, false)
+	names, _, _ := scanChannels(data, nil, false, ValidChannel)
 	return names
 }
 
@@ -50,12 +59,17 @@ type ChannelSet struct {
 
 // Changes 只收集本批增量，同时报告非法名称。整批通过后才能发送或提交。
 func (s *ChannelSet) Changes(data []byte, register bool) ([]string, bool, error) {
-	return scanChannels(data, s, register)
+	return scanChannels(data, s, register, ValidChannel)
+}
+
+// LegacyChanges 与 Changes 共用容量限制和去重规则，仅替换旧式频道名校验。
+func (s *ChannelSet) LegacyChanges(data []byte, register bool) ([]string, bool, error) {
+	return scanChannels(data, s, register, ValidLegacyChannel)
 }
 
 // 空段与尾分隔不产生频道。会话只保留真正需要增删的名称，超出预算即停止，
 // 避免在确认容量前为一整帧的所有名称建立临时列表。
-func scanChannels(data []byte, s *ChannelSet, register bool) (names []string, invalid bool, err error) {
+func scanChannels(data []byte, s *ChannelSet, register bool, valid func(string) bool) (names []string, invalid bool, err error) {
 	seen := make(map[string]struct{})
 	addedBytes := 0
 	for len(data) > 0 {
@@ -64,7 +78,7 @@ func scanChannels(data []byte, s *ChannelSet, register bool) (names []string, in
 		if len(raw) == 0 {
 			continue
 		}
-		if !ValidChannel(string(raw)) {
+		if !valid(string(raw)) {
 			invalid = true
 			continue
 		}
