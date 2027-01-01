@@ -48,6 +48,9 @@ func ReadVarInt(buf []byte) (v int32, n int, err error) {
 			return 0, 0, ErrBufferUnderflow
 		}
 		b := buf[i]
+		if i == 4 && b&0xf0 != 0 {
+			return 0, 0, ErrVarIntOverflow
+		}
 		result |= uint32(b&0x7F) << (7 * i)
 		if b&0x80 == 0 {
 			return int32(result), i + 1, nil
@@ -64,6 +67,9 @@ func ReadVarLong(buf []byte) (v int64, n int, err error) {
 			return 0, 0, ErrBufferUnderflow
 		}
 		b := buf[i]
+		if i == 9 && b&0xfe != 0 {
+			return 0, 0, ErrVarLongOverflow
+		}
 		result |= uint64(b&0x7F) << (7 * i)
 		if b&0x80 == 0 {
 			return int64(result), i + 1, nil

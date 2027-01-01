@@ -102,15 +102,19 @@ func (d *FrameDecoder) feed(data []byte, one bool) ([][]byte, error) {
 	off := 0
 	for {
 		// 试读总长度前缀
-		bodyLen, nlen, err := ReadVarInt(d.pending[off:])
+		prefix := d.pending[off:]
+		if len(prefix) >= 3 && prefix[0]&prefix[1]&prefix[2]&0x80 != 0 {
+			return d.frames, ErrInvalidFrameLength
+		}
+		bodyLen, nlen, err := ReadVarInt(prefix)
 		if err == ErrBufferUnderflow {
 			break // 半包：等更多字节
 		}
 		if err != nil {
 			return d.frames, err
 		}
-		if bodyLen < 0 {
-			return d.frames, ErrNegativeLength
+		if bodyLen <= 0 {
+			return d.frames, ErrInvalidFrameLength
 		}
 		if len(d.pending)-off-nlen < int(bodyLen) {
 			break // 包体不全
@@ -146,13 +150,17 @@ func (d *FrameDecoder) decodeBody(body []byte) ([]byte, error) {
 		return nil, r.Err()
 	}
 	if dataLen == 0 {
+		if len(rest) == 0 {
+			return nil, ErrInvalidFrameLength
+		}
 		// 压缩态但未压缩的小包：同为零拷贝子切片
 		return rest, nil
 	}
 	if dataLen < 0 || dataLen > 8<<20 {
 		return nil, ErrDecompressedLengthMismatch
 	}
-	zr, err := zlib.NewReader(bytes.NewReader(rest))
+	compressed := bytes.NewReader(rest)
+	zr, err := zlib.NewReader(compressed)
 	if err != nil {
 		return nil, err
 	}
@@ -161,7 +169,7 @@ func (d *FrameDecoder) decodeBody(body []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(out) != int(dataLen) {
+	if len(out) != int(dataLen) || compressed.Len() != 0 {
 		return nil, ErrDecompressedLengthMismatch
 	}
 	return out, nil

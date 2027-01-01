@@ -540,6 +540,9 @@ func (v *VersionedConn) SendPlayTyped(name string, packet any) error {
 	w := wire.NewWriterCap(64)
 	w.VarInt(codec.ID)
 	codec.Encode(w, packet)
+	if err := w.Err(); err != nil {
+		return err
+	}
 	if name == "configuration_acknowledged" {
 		return v.acknowledgeConfiguration(w.Bytes())
 	}

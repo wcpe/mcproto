@@ -10,6 +10,7 @@ import (
 // 以避免热路径重复扩容。
 type Writer struct {
 	buf []byte
+	err error
 }
 
 func NewWriter() *Writer { return &Writer{} }
@@ -18,10 +19,25 @@ func NewWriter() *Writer { return &Writer{} }
 func NewWriterCap(cap int) *Writer { return &Writer{buf: make([]byte, 0, cap)} }
 
 // Reset 清空缓冲区复用内存，配合池化使用。
-func (r *Writer) Reset() { r.buf = r.buf[:0] }
+func (r *Writer) Reset() { r.buf = r.buf[:0]; r.err = nil }
+
+// Fail 记录静态编码过程中首次出现的错误，调用方不得发送部分包体。
+func (r *Writer) Fail(err error) {
+	if r.err == nil {
+		r.err = err
+	}
+}
+
+// Err 供生成码和解释器在交付帧前核对写入结果。
+func (r *Writer) Err() error { return r.err }
 
 // Bytes 返回已写入内容（与内部缓冲共享内存，取出后不应再继续写入）。
-func (r *Writer) Bytes() []byte { return r.buf }
+func (r *Writer) Bytes() []byte {
+	if r.err != nil {
+		return nil
+	}
+	return r.buf
+}
 
 // Len 返回已写入字节数。
 func (r *Writer) Len() int { return len(r.buf) }
@@ -66,6 +82,9 @@ func (r *Writer) VarLong(v int64) { r.buf = AppendVarLong(r.buf, v) }
 
 // Write 追加原始字节，实现 io.Writer 契约。
 func (r *Writer) Write(b []byte) (int, error) {
+	if r.err != nil {
+		return 0, r.err
+	}
 	r.buf = append(r.buf, b...)
 	return len(b), nil
 }

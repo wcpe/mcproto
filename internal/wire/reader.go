@@ -3,6 +3,7 @@ package wire
 import (
 	"encoding/binary"
 	"math"
+	"unicode/utf8"
 )
 
 // Reader 是协议字节流的顺序读取器。零拷贝直接建在调用方提供的缓冲区上，
@@ -164,7 +165,7 @@ func (r *Reader) String(maxChars int) string {
 		r.err = ErrNegativeLength
 		return ""
 	}
-	if int(n) > maxChars*4 {
+	if maxChars < 0 || int(n) > 0 && (int(n)-1)/3 >= maxChars {
 		r.err = ErrStringTooLong
 		return ""
 	}
@@ -172,5 +173,34 @@ func (r *Reader) String(maxChars int) string {
 	if b == nil {
 		return ""
 	}
+	// Java String 的长度以 UTF-16 码元计算，补充平面字符要占两个。
+	units := 0
+	for rest := b; len(rest) > 0; {
+		ch, size := utf8.DecodeRune(rest)
+		if ch == utf8.RuneError && size == 1 {
+			r.Fail(ErrInvalidUTF8)
+			return ""
+		}
+		units++
+		if ch > 0xffff {
+			units++
+		}
+		if units > maxChars {
+			r.Fail(ErrStringTooLong)
+			return ""
+		}
+		rest = rest[size:]
+	}
 	return string(b)
+}
+
+// ArrayCount 在生成码分配数组前检查计数和剩余包体的最小长度。
+func (r *Reader) ArrayCount(count int32, minBytes int) bool {
+	if count < 0 {
+		r.Fail(ErrNegativeLength)
+	}
+	if minBytes <= 0 || int(count) > r.Remaining()/minBytes {
+		r.Fail(ErrInvalidCount)
+	}
+	return r.Err() == nil
 }
