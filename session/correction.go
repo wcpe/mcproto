@@ -169,7 +169,7 @@ func (p PlayerPose) validPosition() bool {
 	return finite(p.X) && finite(p.Y) && finite(p.Z)
 }
 
-// ConfirmPosition 按协议确认绝对姿态。1.7/1.8 只回报移动，26.3 起只发送含坐标的确认。
+// ConfirmPosition 按协议确认绝对姿态。1.7/1.8 只回报移动，26.3 起首次进服会在带坐标的确认前同步移动状态。
 func (v *VersionedConn) ConfirmPosition(id int32, p PlayerPose) error {
 	f := profile.For(v.Protocol)
 	if !f.TeleportID {
@@ -259,7 +259,43 @@ func (v *VersionedConn) sendMovement(p PlayerPose, position, look, ground, colli
 	if teleportID != nil {
 		return v.sendTeleportConfirm(*teleportID, w.Bytes())
 	}
-	return v.sendAt(v.Protocol, StatePlay, w.Bytes())
+	return v.enqueuePlay(name, w.Bytes())
+}
+
+// 首拍前原版服务端可能还未记录出生点，却已将带坐标的传送确认计入位移。
+// 仅报告状态的 flying 不含坐标，服务端会先用自己的权威位置初始化移动基准。
+// 快照、检查及入队共用阶段锁，显式发送过状态的调用方不会再收到第二个前置包。
+func (v *VersionedConn) enqueuePlay(name string, data []byte) error {
+	if (name != "teleport_confirm" && name != "flying") || !profile.For(v.Protocol).TeleportPose || v.Conn == nil || v.PendingWorldChange() != WorldChangeLogin {
+		return v.sendAt(v.Protocol, StatePlay, data)
+	}
+	if !payloadRegistry(v.Reg, v.Protocol) {
+		return &PayloadError{v.Protocol, StatePlay, ErrPayloadProtocol}
+	}
+	phase := &v.phase
+	phase.mu.Lock()
+	defer phase.mu.Unlock()
+	if err := phase.snapshot().check(v.Protocol, StatePlay); err != nil {
+		return err
+	}
+	if v.PendingWorldChange() != WorldChangeLogin || phase.joinStatusSent {
+		return v.enqueue(data, nil)
+	}
+	var next []byte
+	if name == "teleport_confirm" {
+		status, ok := v.Reg.PacketID("play", "toServer", "flying")
+		if !ok {
+			return fmt.Errorf("协议 %d 缺少移动状态包", v.Protocol)
+		}
+		// 自动补发的状态与原确认共用一个队列位置，两帧单独编码及压缩。
+		next = data
+		data = append(wire.AppendVarInt(nil, status), 0)
+	}
+	if err := v.enqueue(data, next); err != nil {
+		return err
+	}
+	phase.joinStatusSent = true
+	return nil
 }
 
 // SendClientInformation 发送原版语言、主手、皮肤和可视距离设置。764 起改在配置阶段发送。

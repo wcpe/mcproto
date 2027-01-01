@@ -63,6 +63,7 @@ type connectionPhase struct {
 	epoch          uint64
 	traversing     bool
 	pending        atomic.Pointer[WorldChange]
+	joinStatusSent bool // 阶段锁保护，仅对当前进入世界信号有效。
 	declared, peer wire.ChannelSet
 }
 
