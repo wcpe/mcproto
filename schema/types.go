@@ -389,20 +389,23 @@ func ParseType(raw json.RawMessage) (Type, error) {
 		return &EntityMetadataLoop{EndVal: em.EndVal, Type: t}, nil
 	case "topBitSetTerminatedArray":
 		var tb struct {
+			Item   json.RawMessage `json:"type"`
 			Buffer json.RawMessage `json:"buffer"`
 		}
 		if err := json.Unmarshal(args, &tb); err != nil {
 			return nil, err
 		}
-		out := &TopBitSetTerminatedArray{}
-		if len(tb.Buffer) > 0 {
-			b, err := ParseType(tb.Buffer)
-			if err != nil {
-				return nil, err
-			}
-			out.Buffer = b
+		if len(tb.Buffer) == 0 {
+			tb.Buffer = tb.Item
 		}
-		return out, nil
+		if len(tb.Buffer) == 0 {
+			return nil, fmt.Errorf("续位数组缺少元素类型")
+		}
+		elem, err := ParseType(tb.Buffer)
+		if err != nil {
+			return nil, err
+		}
+		return &TopBitSetTerminatedArray{Buffer: elem}, nil
 	case "registryEntryHolder":
 		var rh struct {
 			Coder     json.RawMessage `json:"coder"`
