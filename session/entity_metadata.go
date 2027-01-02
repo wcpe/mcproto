@@ -4,6 +4,7 @@ import (
 	"errors"
 
 	"github.com/wcpe/mcproto/internal/wire"
+	"github.com/wcpe/mcproto/profile"
 	"github.com/wcpe/mcproto/schema"
 )
 
@@ -51,7 +52,7 @@ func (e *EntityEvent) readMetadata(v *VersionedConn, r *wire.Reader) error {
 		if name == "component" && value == nil {
 			return errInvalidEntity
 		}
-		if v.Protocol < 765 && value != nil && (name == "component" || name == "optional_component") {
+		if !profile.For(v.Protocol).NBTChat && value != nil && (name == "component" || name == "optional_component") {
 			raw, ok := value.(string)
 			if !ok || !validEntityJSONComponent(raw) {
 				return errInvalidEntity

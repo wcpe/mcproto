@@ -23,7 +23,7 @@ func (v *VersionedConn) SendPlayIfSupported(name string, values map[string]any) 
 // ConfirmTeleport 仅确认传送序号。26.3 起须改用带绝对姿态的 ConfirmPosition。
 // 必须使用服务端下发的 teleportId；伪造 id 会被原版服务器按非法移动断开。
 func (v *VersionedConn) ConfirmTeleport(id int32) error {
-	if v.Protocol >= 777 {
+	if profile.For(v.Protocol).TeleportPose {
 		return fmt.Errorf("协议 %d 确认传送需要绝对姿态，请使用 ConfirmPosition", v.Protocol)
 	}
 	return v.sendTeleportConfirm(id, nil)
@@ -214,7 +214,7 @@ func (v *VersionedConn) RecipeBook(bookID int32, open, filter bool) error {
 // DisplayedRecipe 在配方书界面展示指定配方。
 // 763-767 传 string 标识符，768+ 传 int64 配方索引；类型不符直接拒绝。
 func (v *VersionedConn) DisplayedRecipe(recipe any) error {
-	if v.Protocol >= 768 {
+	if profile.NumericRecipe(v.Protocol) {
 		index, ok := int64Of(recipe)
 		if !ok {
 			return fmt.Errorf("协议 %d 的 displayed_recipe 需要 int64 配方索引，得到 %T", v.Protocol, recipe)

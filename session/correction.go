@@ -88,11 +88,11 @@ func (c RotationCorrection) angles(previous PlayerPose, clampPitch bool) (float3
 // 单独的视角包不与世界切换配对，也不能走位置确认路径。
 func (v *VersionedConn) handleRotation(r *wire.Reader) error {
 	c := RotationCorrection{Yaw: r.Float32()}
-	if v.Protocol >= 773 {
+	if profile.RelativeRotation(v.Protocol) {
 		c.RelativeYaw = r.Bool()
 	}
 	c.Pitch = r.Float32()
-	if v.Protocol >= 773 {
+	if profile.RelativeRotation(v.Protocol) {
 		c.RelativePitch = r.Bool()
 	}
 	if r.Err() != nil || r.Remaining() != 0 || !validAngles(c.Yaw, c.Pitch) {
@@ -130,9 +130,10 @@ func (c PositionCorrection) Resolve(previous PlayerPose, protocol int32) PlayerP
 		p.Z += previous.Z
 	}
 	rotation := RotationCorrection{Yaw: p.Yaw, Pitch: p.Pitch, RelativeYaw: c.Flags&8 != 0, RelativePitch: c.Flags&16 != 0}
-	p.Yaw, p.Pitch = rotation.angles(previous, protocol >= 768)
+	features := profile.For(protocol)
+	p.Yaw, p.Pitch = rotation.angles(previous, features.MovementFlags)
 	rel := c.Flags >> 5
-	if protocol < 768 {
+	if !features.MovementFlags {
 		rel = c.Flags & 7
 	} else if c.Flags&256 != 0 {
 		// 速度先按原视角与新视角之差做 X 轴、Y 轴旋转，再取指定的相对分量。
@@ -215,6 +216,7 @@ func (v *VersionedConn) SendMovement(p PlayerPose, position, look, ground, colli
 
 // 零也是有效的传送编号，仅用 nil 区分普通移动。先完成姿态检查再排入确认。
 func (v *VersionedConn) sendMovement(p PlayerPose, position, look, ground, collision bool, teleportID *int32) error {
+	features := profile.For(v.Protocol)
 	if !payloadRegistry(v.Reg, v.Protocol) {
 		return &PayloadError{v.Protocol, StatePlay, ErrPayloadProtocol}
 	}
@@ -239,7 +241,7 @@ func (v *VersionedConn) sendMovement(p PlayerPose, position, look, ground, colli
 	if position {
 		w.Float64(p.X)
 		w.Float64(p.Y)
-		if profile.For(v.Protocol).Stance {
+		if features.Stance {
 			w.Float64(p.Y + legacyEyeHeight)
 		}
 		w.Float64(p.Z)
@@ -252,7 +254,7 @@ func (v *VersionedConn) sendMovement(p PlayerPose, position, look, ground, colli
 	if ground {
 		flags |= 1
 	}
-	if collision && profile.For(v.Protocol).MovementFlags {
+	if collision && features.MovementFlags {
 		flags |= 2
 	}
 	w.Byte(flags)
@@ -307,7 +309,8 @@ func (v *VersionedConn) SendClientInformation(view int) error {
 		return fmt.Errorf("可视距离 %d 不在 2..32 内", view)
 	}
 	phase := "play"
-	if profile.For(v.Protocol).Configuration {
+	features := profile.For(v.Protocol)
+	if features.Configuration {
 		phase = "configuration"
 	}
 	id, ok := v.Reg.PacketID(phase, "toServer", "settings")
@@ -320,13 +323,13 @@ func (v *VersionedConn) SendClientInformation(view int) error {
 	w.Byte(byte(view))
 	w.VarInt(0)
 	w.Bool(true)
-	if profile.For(v.Protocol).Stance {
+	if features.Stance {
 		w.Byte(0)    // 难度
 		w.Bool(true) // 显示披风
 	} else {
 		w.Byte(127)
 	}
-	if profile.For(v.Protocol).TeleportID {
+	if features.TeleportID {
 		w.VarInt(1)
 	}
 	if v.Protocol >= 755 {
@@ -336,10 +339,10 @@ func (v *VersionedConn) SendClientInformation(view int) error {
 	if v.Protocol >= 757 {
 		w.Bool(true)
 	}
-	if v.Protocol >= 768 {
+	if profile.ParticlePreference(v.Protocol) {
 		w.VarInt(0)
 	}
-	if v.Protocol >= 764 {
+	if features.Configuration {
 		return v.sendAt(v.Protocol, StateConfiguration, w.Bytes())
 	}
 	return v.sendAt(v.Protocol, StatePlay, w.Bytes())

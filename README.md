@@ -11,11 +11,11 @@ mcproto 是 Minecraft Java 版的 Go 协议库。用它查询不同版本的包�
 
 ## 五分钟上手
 
-使用 Go 1.22.12 或更高版本。以下示例基于 [v0.13.0](https://github.com/wcpe/mcproto/releases/tag/v0.13.0)，在空目录执行。已有模块只需执行 `go get`。
+使用 Go 1.22.12 或更高版本。以下示例基于 [v0.17.1](https://github.com/wcpe/mcproto/releases/tag/v0.17.1)，在空目录执行。已有模块只需执行 `go get`。
 
 ```sh
 go mod init example.org/mcprotodemo
-go get github.com/wcpe/mcproto@v0.13.0
+go get github.com/wcpe/mcproto@v0.17.1
 ```
 
 将下面的程序保存为 `main.go`。它从内嵌数据中查询 1.21.1 的上行自定义消息编号，无需账号或游戏服务器。
@@ -52,7 +52,7 @@ func main() {
 
 | 需要做什么 | 入口 |
 | --- | --- |
-| 选择协议 | [版本表](docs/protocol/new-version-onboarding.md#版本对照)列出当前源码的 54 个稀疏协议号和 86 个正式版，范围为 Java 1.7.2 至 26.4.1。v0.16.0 的范围仍为 763–774。`version.Resolve` 支持精确游戏版本和协议号 |
+| 选择协议 | [版本表](docs/protocol/new-version-onboarding.md#版本对照)列出当前源码的 54 个稀疏协议号和 86 个正式版，范围为 Java 1.7.2 至 26.4.1。[mcbot v0.38.0](https://github.com/wcpe/mcbot/releases/tag/v0.38.0) 使用 mcproto v0.17.1。`version.Resolve` 支持精确游戏版本和协议号 |
 | 登录和收发数据 | `session` 负责帧、压缩、登录和会话，支持离线模式以及通过在线认证回调完成 session join 和加密登录 |
 | 同步坐标和视角 | [移动与位置校正](docs/session/movement.md)说明相对标志、连续传送确认和地面状态上报 |
 | 处理配置阶段 | 763 及以前登录后直接进入 play，764（1.20.2）起进入 configuration，766 起支持已知数据包选择 |

@@ -64,7 +64,7 @@ func (v *VersionedConn) SendPlay(name string, values map[string]any) error {
 	if !ok {
 		return fmt.Errorf("%w: play.toServer 包 %s 在协议 %d 不存在", profile.ErrUnsupported, name, v.Protocol)
 	}
-	if v.Protocol >= 768 && (name == "position" || name == "position_look" || name == "look" || name == "flying") {
+	if profile.For(v.Protocol).MovementFlags && (name == "position" || name == "position_look" || name == "look" || name == "flying") {
 		if _, exists := values["flags"]; !exists {
 			if mask, ok := movementFlags(values); ok {
 				normalized := make(map[string]any, len(values)+1)
@@ -118,7 +118,7 @@ func (v *VersionedConn) tryFastMovement(id int32, name string, values map[string
 		w.Float32(yaw)
 		w.Float32(pitch)
 	}
-	if v.Protocol >= 768 {
+	if profile.For(v.Protocol).MovementFlags {
 		flags, ok := movementFlags(values)
 		if !ok {
 			return nil, false
@@ -238,7 +238,7 @@ func (v *VersionedConn) verifyMovementLayout(name string) bool {
 	case "look":
 		want = []string{"yaw", "pitch"}
 	}
-	if v.Protocol >= 768 {
+	if profile.For(v.Protocol).MovementFlags {
 		want = append(want, "flags")
 	} else {
 		want = append(want, "onGround")
@@ -368,7 +368,7 @@ func (v *VersionedConn) HandleFrame(payload []byte) (string, bool, error) {
 		if r.Remaining() != 0 {
 			return name, false, &PayloadError{v.Protocol, StatePlay, ErrPayloadMalformed}
 		}
-		if v.Protocol < 764 {
+		if !profile.For(v.Protocol).Configuration {
 			return name, false, &PayloadError{v.Protocol, StatePlay, ErrPayloadProtocol}
 		}
 		return name, false, v.Conn.changePhase(v.Protocol, StatePlay, StateReconfiguring, nil)
@@ -385,7 +385,7 @@ func (v *VersionedConn) HandleFrame(payload []byte) (string, bool, error) {
 			switch {
 			case v.Protocol <= 5:
 				size = 4
-			case v.Protocol < 340:
+			case profile.VarIntKeepAlive(v.Protocol):
 				// 1.8 至 1.12.1 使用 VarInt，严格消费一个值并按原始字节回传。
 				_, n, err := wire.ReadVarInt(body)
 				if err != nil {

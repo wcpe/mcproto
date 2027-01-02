@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/wcpe/mcproto/internal/wire"
+	"github.com/wcpe/mcproto/profile"
 	"github.com/wcpe/mcproto/schema"
 )
 
@@ -108,7 +109,7 @@ func (v *VersionedConn) handlePosition(correction PositionCorrection) error {
 		if v.OnTeleport != nil {
 			v.OnTeleport(correction.X, correction.Y, correction.Z)
 		}
-		if v.Protocol >= 777 && correction.Flags&31 != 0 {
+		if profile.For(v.Protocol).TeleportPose && correction.Flags&31 != 0 {
 			return fmt.Errorf("相对传送需要在 OnCorrection 中基于当前姿态确认")
 		}
 		if v.Protocol >= 107 {

@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/wcpe/mcproto/internal/wire"
+	"github.com/wcpe/mcproto/profile"
 	"github.com/wcpe/mcproto/schema"
 )
 
@@ -123,7 +124,7 @@ func (v *VersionedConn) DecodeMessage(name string, body []byte, includeComponent
 	if value == nil {
 		return Message{}, true, errInvalidMessage
 	}
-	if !plain && v.Protocol < 765 {
+	if !plain && !profile.For(v.Protocol).NBTChat {
 		raw, ok := value.(string)
 		if !ok || !utf8.ValidString(raw) {
 			return Message{}, true, errInvalidMessage
@@ -138,7 +139,7 @@ func (v *VersionedConn) DecodeMessage(name string, body []byte, includeComponent
 			msg.Component = json.RawMessage(raw)
 		}
 	}
-	text := messageText{nbt: !plain && v.Protocol >= 765}
+	text := messageText{nbt: !plain && profile.For(v.Protocol).NBTChat}
 	msg.Literal, err = text.appendNode(value, 0)
 	if err != nil || !utf8.ValidString(text.String()) {
 		return Message{}, true, errInvalidMessage

@@ -64,7 +64,7 @@ func Describe(protocol int32) (Capabilities, bool) {
 	if f.LoginOptions {
 		flags["online_login"] = Unsupported
 	}
-	if protocol < 338 {
+	if !profile.CraftRequest(protocol) {
 		flags["recipe_book"] = Unsupported
 	} else if protocol < 751 {
 		flags["recipe_book"] = Degraded
@@ -72,7 +72,7 @@ func Describe(protocol int32) (Capabilities, bool) {
 	if f.SecureProfile {
 		flags["chat"] = Degraded
 	} // 仅离线、允许无签名的聊天。
-	if protocol < 393 {
+	if !profile.NamespacedChannels(protocol) {
 		flags["plugin_message"] = Degraded
 	} // 旧通道名和大小约束。
 	info := releaseIndex[protocol]

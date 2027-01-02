@@ -141,6 +141,7 @@ func containerReadError(r *wire.Reader, err error) error {
 }
 
 func (e *ContainerEvent) read(v *VersionedConn, r *wire.Reader, body []byte) error {
+	features := profile.For(v.Protocol)
 	var err error
 	switch e.Kind {
 	case ContainerEventCursor:
@@ -158,7 +159,7 @@ func (e *ContainerEvent) read(v *VersionedConn, r *wire.Reader, body []byte) err
 
 	e.HasWindowID = true
 	switch {
-	case e.Kind == ContainerEventOpen && v.Protocol >= 477 || v.Protocol >= 768:
+	case e.Kind == ContainerEventOpen && v.Protocol >= 477 || features.WideContainerID:
 		e.WindowID = r.VarInt()
 	case e.Kind == ContainerEventSlot:
 		// 766、767 的 ContainerID 虽声明为 u8，原版 set_slot 仍以有符号字节传递 -1、-2。
@@ -166,7 +167,7 @@ func (e *ContainerEvent) read(v *VersionedConn, r *wire.Reader, body []byte) err
 	default:
 		e.WindowID = int32(r.Byte())
 	}
-	if e.WindowID < 0 && !(e.Kind == ContainerEventSlot && v.Protocol < 768 && e.WindowID >= -2) {
+	if e.WindowID < 0 && !(e.Kind == ContainerEventSlot && !features.WideContainerID && e.WindowID >= -2) {
 		return ErrContainerField
 	}
 	switch e.Kind {
@@ -180,7 +181,7 @@ func (e *ContainerEvent) read(v *VersionedConn, r *wire.Reader, body []byte) err
 		if e.InventoryType < 0 {
 			return ErrContainerField
 		}
-		if v.Protocol < 765 {
+		if !features.NBTChat {
 			raw := r.String(32767)
 			if !validEntityJSONComponent(raw) {
 				return ErrContainerField
@@ -205,7 +206,7 @@ func (e *ContainerEvent) read(v *VersionedConn, r *wire.Reader, body []byte) err
 		return nil
 	}
 
-	e.HasStateID = profile.For(v.Protocol).StateID
+	e.HasStateID = features.StateID
 	if e.HasStateID {
 		e.StateID = r.VarInt()
 		if e.StateID < 0 {

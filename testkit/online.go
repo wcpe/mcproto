@@ -11,6 +11,8 @@ import (
 	"encoding/binary"
 	"math/big"
 	"net"
+
+	"github.com/wcpe/mcproto/profile"
 )
 
 // cfb8Ref 假服务器侧 AES/CFB8 参考实现（与客户端实现相互独立验证）。
@@ -82,7 +84,7 @@ func serverHashRef(serverID string, secret, publicKey []byte) string {
 // 完成 session join 后把连接切换为 AES/CFB8 密文。
 // 返回 nil 表示握手失败（连接应关闭）。
 func (s *MockServer) doEncryption(c net.Conn, protocol int32) net.Conn {
-	if protocol >= 778 {
+	if profile.For(protocol).LoginOptions {
 		s.encryptionFail.Add(1)
 		return nil
 	}
@@ -120,7 +122,7 @@ func (s *MockServer) doEncryption(c net.Conn, protocol int32) net.Conn {
 	body = append(body, publicKey...)
 	body = appendLength(body, len(token))
 	body = append(body, token...)
-	if protocol >= 766 {
+	if profile.AuthenticationFlag(protocol) {
 		body = append(body, 1)
 	}
 	writeFrame(c, body)
@@ -138,7 +140,7 @@ func (s *MockServer) doEncryption(c net.Conn, protocol int32) net.Conn {
 	}
 	encSecret := rest[n : n+secretLen]
 	rest = rest[n+secretLen:]
-	if protocol == 759 || protocol == 760 {
+	if profile.For(protocol).LoginSignature {
 		if len(rest) == 0 || rest[0] != 1 {
 			s.encryptionFail.Add(1)
 			return nil

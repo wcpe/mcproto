@@ -5,6 +5,7 @@ import (
 
 	"github.com/wcpe/mcproto/internal/nbt"
 	"github.com/wcpe/mcproto/internal/wire"
+	"github.com/wcpe/mcproto/profile"
 )
 
 // 文本组件解码：1.20.3（协议 765）起 disconnect/kick 等原因字段
@@ -14,7 +15,7 @@ import (
 // readReasonText 按协议版本从包体读断开原因文本。
 // 765+ 消费剩余全部字节作 NBT；765 前读 varint 字符串。
 func readReasonText(protocol int32, r *wire.Reader) string {
-	if protocol >= 765 {
+	if profile.For(protocol).NBTChat {
 		raw := r.Rest()
 		typed := wire.NewReader(raw)
 		v := nbt.ReadTagged(typed, false)

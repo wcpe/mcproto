@@ -5,10 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 
 	"github.com/wcpe/mcproto/internal/wire"
 	layout "github.com/wcpe/mcproto/profile"
 	"github.com/wcpe/mcproto/schema"
+	"github.com/wcpe/mcproto/version"
 )
 
 // 登录流程（离线模式先行）。
@@ -36,7 +38,7 @@ type LoginRequest struct {
 	// Profile 覆盖按协议号推导的登录布局。版本 manifest 已知布局时由调用方注入，
 	// 未设置时使用 LoginProfileFor 的稳定版本规则。
 	Profile *LoginProfile
-	// PacketIDs 覆盖登录阶段包 ID。提供 schema 时应优先注入，空值保持 763 兼容默认。
+	// PacketIDs 覆盖登录阶段包 ID。为空时按稳定协议清单加载，显式编号供自定义注册表使用。
 	PacketIDs *LoginPacketIDs
 }
 
@@ -206,19 +208,41 @@ type LoginResult struct {
 	Options  byte
 }
 
+// 仅缓存成功解析出的编号。缺少可选包时保留 -1，不让相邻版本的同号包参与分派。
+var defaultLoginIDs sync.Map
+
+func loginPacketIDs(req LoginRequest) (LoginPacketIDs, error) {
+	if req.PacketIDs != nil {
+		return *req.PacketIDs, nil
+	}
+	p := req.ProtocolVersion
+	if ids, ok := defaultLoginIDs.Load(p); ok {
+		return ids.(LoginPacketIDs), nil
+	}
+	reg, err := version.NewRegistry().Load(p)
+	if err != nil {
+		return LoginPacketIDs{}, err
+	}
+	ids, err := LoginIDsFromRegistry(reg, p)
+	if err == nil {
+		defaultLoginIDs.Store(p, ids)
+	}
+	return ids, err
+}
+
 // PerformHandshakeAndLogin 在已建立的 Conn 上执行握手和登录。
 // 763 及以前成功后进入 play，764 起还需调用 TraverseConfiguration 完成配置。
 func PerformHandshakeAndLogin(c *Conn, req LoginRequest) (*LoginResult, error) {
+	ids, err := loginPacketIDs(req)
+	if err != nil {
+		return nil, err
+	}
 	if err := c.changePhase(req.ProtocolVersion, StateHandshake, StateLogin, nil); err != nil {
 		return nil, err
 	}
 	profile := LoginProfileFor(req.ProtocolVersion)
 	if req.Profile != nil {
 		profile = *req.Profile
-	}
-	ids := LoginIDs763()
-	if req.PacketIDs != nil {
-		ids = *req.PacketIDs
 	}
 
 	// 1. 握手包（serverbound handshake 0x00）
@@ -333,7 +357,7 @@ func PerformHandshakeAndLogin(c *Conn, req LoginRequest) (*LoginResult, error) {
 					return nil, &PayloadError{req.ProtocolVersion, StateLogin, err}
 				}
 			case ids.ClientboundCookieRequest:
-				if req.ProtocolVersion < 766 {
+				if !layout.LoginCookie(req.ProtocolVersion) {
 					return nil, fmt.Errorf("协议 %d 不支持登录 cookie_request", req.ProtocolVersion)
 				}
 				cookie := r.String(32767)
@@ -429,7 +453,7 @@ func handleEncryptionRequest(c *Conn, r *wire.Reader, req LoginRequest, response
 	publicKey := readBytes()
 	verifyToken := readBytes()
 	shouldAuthenticate := true
-	if req.ProtocolVersion >= 766 {
+	if layout.AuthenticationFlag(req.ProtocolVersion) {
 		shouldAuthenticate = r.Bool()
 	}
 	if r.Err() != nil || r.Remaining() != 0 {
