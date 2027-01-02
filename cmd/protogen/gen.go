@@ -515,7 +515,7 @@ func (g *generator) emitNativeWriteValue(native, acc, ind string) {
 	case "f64":
 		fmt.Fprintf(&g.buf, "%sw.Float64(%s)\n", ind, acc)
 	case "string", "pstring":
-		fmt.Fprintf(&g.buf, "%sw.String(%s)\n", ind, acc)
+		fmt.Fprintf(&g.buf, "%sw.StringBounded(%s,32767)\n", ind, acc)
 	case "UUID":
 		fmt.Fprintf(&g.buf, "%s_, _ = w.Write(%s[:])\n", ind, acc)
 	}

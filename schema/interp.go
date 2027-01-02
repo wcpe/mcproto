@@ -1163,8 +1163,8 @@ func Write(reg *Registry, ty Type, v any, w *wire.Writer, sc *scope) error {
 		return nil
 	case *Pstring:
 		str, _ := v.(string)
-		w.String(str)
-		return nil
+		w.StringBounded(str, 32767)
+		return w.Err()
 	case *Void:
 		return nil
 	case *TypeApply:
@@ -1320,7 +1320,8 @@ func writeNative(reg *Registry, name string, v any, w *wire.Writer, sc *scope) e
 		w.VarLong(toInt64(v))
 	case "string", "pstring":
 		s, _ := v.(string)
-		w.String(s)
+		w.StringBounded(s, 32767)
+		return w.Err()
 	case "UUID":
 		if u, ok := v.([16]byte); ok {
 			w.Write(u[:])

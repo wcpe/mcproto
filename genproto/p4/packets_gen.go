@@ -186,7 +186,7 @@ type S2CChat struct {
 
 // EncodeS2CChat 静态编码（字节级与解释器对拍锁定）
 func EncodeS2CChat(w *wire.Writer, v *S2CChat) {
-	w.String(v.Message)
+	w.StringBounded(v.Message, 32767)
 }
 
 // DecodeS2CChat 静态解码（零中间map分配）
@@ -605,7 +605,7 @@ type S2CKickDisconnect struct {
 
 // EncodeS2CKickDisconnect 静态编码（字节级与解释器对拍锁定）
 func EncodeS2CKickDisconnect(w *wire.Writer, v *S2CKickDisconnect) {
-	w.String(v.Reason)
+	w.StringBounded(v.Reason, 32767)
 }
 
 // DecodeS2CKickDisconnect 静态解码（零中间map分配）
@@ -630,7 +630,7 @@ func EncodeS2CLogin(w *wire.Writer, v *S2CLogin) {
 	w.Byte(byte(v.Dimension))
 	w.Byte(byte(v.Difficulty))
 	w.Byte(byte(v.MaxPlayers))
-	w.String(v.LevelType)
+	w.StringBounded(v.LevelType, 32767)
 }
 
 // DecodeS2CLogin 静态解码（零中间map分配）
@@ -703,7 +703,7 @@ type S2CNamedSoundEffect struct {
 
 // EncodeS2CNamedSoundEffect 静态编码（字节级与解释器对拍锁定）
 func EncodeS2CNamedSoundEffect(w *wire.Writer, v *S2CNamedSoundEffect) {
-	w.String(v.SoundName)
+	w.StringBounded(v.SoundName, 32767)
 	w.Int32(int32(v.X))
 	w.Int32(int32(v.Y))
 	w.Int32(int32(v.Z))
@@ -745,7 +745,7 @@ type S2CPlayerInfo struct {
 
 // EncodeS2CPlayerInfo 静态编码（字节级与解释器对拍锁定）
 func EncodeS2CPlayerInfo(w *wire.Writer, v *S2CPlayerInfo) {
-	w.String(v.PlayerName)
+	w.StringBounded(v.PlayerName, 32767)
 	w.Bool(v.Online)
 	w.Int16(int16(v.Ping))
 }
@@ -842,7 +842,7 @@ func EncodeS2CRespawn(w *wire.Writer, v *S2CRespawn) {
 	w.Int32(int32(v.Dimension))
 	w.Byte(byte(v.Difficulty))
 	w.Byte(byte(v.Gamemode))
-	w.String(v.LevelType)
+	w.StringBounded(v.LevelType, 32767)
 }
 
 // DecodeS2CRespawn 静态解码（零中间map分配）
@@ -862,7 +862,7 @@ type S2CScoreboardDisplayObjective struct {
 // EncodeS2CScoreboardDisplayObjective 静态编码（字节级与解释器对拍锁定）
 func EncodeS2CScoreboardDisplayObjective(w *wire.Writer, v *S2CScoreboardDisplayObjective) {
 	w.Byte(byte(v.Position))
-	w.String(v.Name)
+	w.StringBounded(v.Name, 32767)
 }
 
 // DecodeS2CScoreboardDisplayObjective 静态解码（零中间map分配）
@@ -880,8 +880,8 @@ type S2CScoreboardObjective struct {
 
 // EncodeS2CScoreboardObjective 静态编码（字节级与解释器对拍锁定）
 func EncodeS2CScoreboardObjective(w *wire.Writer, v *S2CScoreboardObjective) {
-	w.String(v.Name)
-	w.String(v.DisplayText)
+	w.StringBounded(v.Name, 32767)
+	w.StringBounded(v.DisplayText, 32767)
 	w.Byte(byte(v.Action))
 }
 
@@ -1050,7 +1050,7 @@ type S2CTabComplete struct {
 func EncodeS2CTabComplete(w *wire.Writer, v *S2CTabComplete) {
 	w.VarInt(int32(int32(len(v.Matches))))
 	for _, i3 := range v.Matches {
-		w.String(i3)
+		w.StringBounded(i3, 32767)
 	}
 }
 
@@ -1170,10 +1170,10 @@ func EncodeS2CUpdateSignStatic(w *wire.Writer, v *S2CUpdateSignStatic) {
 	w.Int32(v.Location.X)
 	w.Int16(v.Location.Y)
 	w.Int32(v.Location.Z)
-	w.String(v.Text1)
-	w.String(v.Text2)
-	w.String(v.Text3)
-	w.String(v.Text4)
+	w.StringBounded(v.Text1, 32767)
+	w.StringBounded(v.Text2, 32767)
+	w.StringBounded(v.Text3, 32767)
+	w.StringBounded(v.Text4, 32767)
 }
 
 // DecodeS2CUpdateSignStatic 静态解码（零中间map分配）
@@ -1266,7 +1266,7 @@ type S2CWorldParticles struct {
 
 // EncodeS2CWorldParticles 静态编码（字节级与解释器对拍锁定）
 func EncodeS2CWorldParticles(w *wire.Writer, v *S2CWorldParticles) {
-	w.String(v.ParticleName)
+	w.StringBounded(v.ParticleName, 32767)
 	w.Float32(v.X)
 	w.Float32(v.Y)
 	w.Float32(v.Z)
@@ -1420,7 +1420,7 @@ type C2SChat struct {
 
 // EncodeC2SChat 静态编码（字节级与解释器对拍锁定）
 func EncodeC2SChat(w *wire.Writer, v *C2SChat) {
-	w.String(v.Message)
+	w.StringBounded(v.Message, 32767)
 }
 
 // DecodeC2SChat 静态解码（零中间map分配）
@@ -1665,7 +1665,7 @@ type C2SSettings struct {
 
 // EncodeC2SSettings 静态编码（字节级与解释器对拍锁定）
 func EncodeC2SSettings(w *wire.Writer, v *C2SSettings) {
-	w.String(v.Locale)
+	w.StringBounded(v.Locale, 32767)
 	w.Byte(byte(v.ViewDistance))
 	w.Byte(byte(v.ChatFlags))
 	w.Bool(v.ChatColors)
@@ -1714,7 +1714,7 @@ type C2STabComplete struct {
 
 // EncodeC2STabComplete 静态编码（字节级与解释器对拍锁定）
 func EncodeC2STabComplete(w *wire.Writer, v *C2STabComplete) {
-	w.String(v.Text)
+	w.StringBounded(v.Text, 32767)
 }
 
 // DecodeC2STabComplete 静态解码（零中间map分配）
@@ -1766,10 +1766,10 @@ func EncodeC2SUpdateSignStatic(w *wire.Writer, v *C2SUpdateSignStatic) {
 	w.Int32(v.Location.X)
 	w.Int16(v.Location.Y)
 	w.Int32(v.Location.Z)
-	w.String(v.Text1)
-	w.String(v.Text2)
-	w.String(v.Text3)
-	w.String(v.Text4)
+	w.StringBounded(v.Text1, 32767)
+	w.StringBounded(v.Text2, 32767)
+	w.StringBounded(v.Text3, 32767)
+	w.StringBounded(v.Text4, 32767)
 }
 
 // DecodeC2SUpdateSignStatic 静态解码（零中间map分配）

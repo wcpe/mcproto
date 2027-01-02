@@ -160,7 +160,7 @@ func EncodeS2CChatSuggestions(w *wire.Writer, v *S2CChatSuggestions) {
 	w.VarInt(int32(v.Action))
 	w.VarInt(int32(int32(len(v.Entries))))
 	for _, i1 := range v.Entries {
-		w.String(i1)
+		w.StringBounded(i1, 32767)
 	}
 }
 
@@ -258,7 +258,7 @@ type S2CCookieRequest struct {
 
 // EncodeS2CCookieRequest 静态编码（字节级与解释器对拍锁定）
 func EncodeS2CCookieRequest(w *wire.Writer, v *S2CCookieRequest) {
-	w.String(v.Cookie)
+	w.StringBounded(v.Cookie, 32767)
 }
 
 // DecodeS2CCookieRequest 静态解码（零中间map分配）
@@ -1039,10 +1039,10 @@ type S2CResetScore struct {
 
 // EncodeS2CResetScore 静态编码（字节级与解释器对拍锁定）
 func EncodeS2CResetScore(w *wire.Writer, v *S2CResetScore) {
-	w.String(v.EntityName)
+	w.StringBounded(v.EntityName, 32767)
 	w.Bool(v.ObjectiveName != nil)
 	if v.ObjectiveName != nil {
-		w.String((*v.ObjectiveName))
+		w.StringBounded((*v.ObjectiveName), 32767)
 	}
 }
 
@@ -1072,7 +1072,7 @@ type S2CScoreboardDisplayObjective struct {
 // EncodeS2CScoreboardDisplayObjective 静态编码（字节级与解释器对拍锁定）
 func EncodeS2CScoreboardDisplayObjective(w *wire.Writer, v *S2CScoreboardDisplayObjective) {
 	w.VarInt(int32(v.Position))
-	w.String(v.Name)
+	w.StringBounded(v.Name, 32767)
 }
 
 // DecodeS2CScoreboardDisplayObjective 静态解码（零中间map分配）
@@ -1110,7 +1110,7 @@ type S2CSelectAdvancementTab struct {
 func EncodeS2CSelectAdvancementTab(w *wire.Writer, v *S2CSelectAdvancementTab) {
 	w.Bool(v.Id != nil)
 	if v.Id != nil {
-		w.String((*v.Id))
+		w.StringBounded((*v.Id), 32767)
 	}
 }
 
@@ -1418,7 +1418,7 @@ type S2CTransfer struct {
 
 // EncodeS2CTransfer 静态编码（字节级与解释器对拍锁定）
 func EncodeS2CTransfer(w *wire.Writer, v *S2CTransfer) {
-	w.String(v.Host)
+	w.StringBounded(v.Host, 32767)
 	w.VarInt(int32(v.Port))
 }
 
@@ -1853,7 +1853,7 @@ type C2SChatCommand struct {
 
 // EncodeC2SChatCommand 静态编码（字节级与解释器对拍锁定）
 func EncodeC2SChatCommand(w *wire.Writer, v *C2SChatCommand) {
-	w.String(v.Command)
+	w.StringBounded(v.Command, 32767)
 }
 
 // DecodeC2SChatCommand 静态解码（零中间map分配）
@@ -1942,7 +1942,7 @@ type C2SCraftRecipeRequest struct {
 // EncodeC2SCraftRecipeRequest 静态编码（字节级与解释器对拍锁定）
 func EncodeC2SCraftRecipeRequest(w *wire.Writer, v *C2SCraftRecipeRequest) {
 	w.Byte(byte(v.WindowId))
-	w.String(v.Recipe)
+	w.StringBounded(v.Recipe, 32767)
 	w.Bool(v.MakeAll)
 }
 
@@ -1981,7 +1981,7 @@ type C2SDisplayedRecipe struct {
 
 // EncodeC2SDisplayedRecipe 静态编码（字节级与解释器对拍锁定）
 func EncodeC2SDisplayedRecipe(w *wire.Writer, v *C2SDisplayedRecipe) {
-	w.String(v.RecipeId)
+	w.StringBounded(v.RecipeId, 32767)
 }
 
 // DecodeC2SDisplayedRecipe 静态解码（零中间map分配）
@@ -2001,11 +2001,11 @@ func EncodeC2SEditBook(w *wire.Writer, v *C2SEditBook) {
 	w.VarInt(int32(v.Hand))
 	w.VarInt(int32(int32(len(v.Pages))))
 	for _, i28 := range v.Pages {
-		w.String(i28)
+		w.StringBounded(i28, 32767)
 	}
 	w.Bool(v.Title != nil)
 	if v.Title != nil {
-		w.String((*v.Title))
+		w.StringBounded((*v.Title), 32767)
 	}
 }
 
@@ -2164,7 +2164,7 @@ type C2SNameItem struct {
 
 // EncodeC2SNameItem 静态编码（字节级与解释器对拍锁定）
 func EncodeC2SNameItem(w *wire.Writer, v *C2SNameItem) {
-	w.String(v.Name)
+	w.StringBounded(v.Name, 32767)
 }
 
 // DecodeC2SNameItem 静态解码（零中间map分配）
@@ -2429,7 +2429,7 @@ type C2SSettings struct {
 
 // EncodeC2SSettings 静态编码（字节级与解释器对拍锁定）
 func EncodeC2SSettings(w *wire.Writer, v *C2SSettings) {
-	w.String(v.Locale)
+	w.StringBounded(v.Locale, 32767)
 	w.Byte(byte(v.ViewDistance))
 	w.VarInt(int32(v.ChatFlags))
 	w.Bool(v.ChatColors)
@@ -2514,7 +2514,7 @@ type C2STabComplete struct {
 // EncodeC2STabComplete 静态编码（字节级与解释器对拍锁定）
 func EncodeC2STabComplete(w *wire.Writer, v *C2STabComplete) {
 	w.VarInt(int32(v.TransactionId))
-	w.String(v.Text)
+	w.StringBounded(v.Text, 32767)
 }
 
 // DecodeC2STabComplete 静态解码（零中间map分配）
@@ -2556,7 +2556,7 @@ type C2SUpdateCommandBlockMinecart struct {
 // EncodeC2SUpdateCommandBlockMinecart 静态编码（字节级与解释器对拍锁定）
 func EncodeC2SUpdateCommandBlockMinecart(w *wire.Writer, v *C2SUpdateCommandBlockMinecart) {
 	w.VarInt(int32(v.EntityId))
-	w.String(v.Command)
+	w.StringBounded(v.Command, 32767)
 	w.Bool(v.TrackOutput)
 }
 

@@ -3,6 +3,7 @@ package wire
 import (
 	"encoding/binary"
 	"math"
+	"unicode/utf8"
 )
 
 // Writer 是协议字节流的顺序写入器。内部缓冲按需增长，
@@ -108,4 +109,33 @@ func (r *Writer) VarBytes(b []byte) {
 func (r *Writer) String(s string) {
 	r.VarInt(int32(len(s)))
 	r.buf = append(r.buf, s...)
+}
+
+// StringBounded 按 Java UTF-16 码元校验长度。先验证再写入，避免把错误字段的前缀发给对端。
+func (r *Writer) StringBounded(s string, maxChars int) {
+	if r.err != nil {
+		return
+	}
+	if maxChars < 0 || len(s) > 0 && (len(s)-1)/3 >= maxChars || len(s) > math.MaxInt32 {
+		r.Fail(ErrStringTooLong)
+		return
+	}
+	units := 0
+	for rest := s; len(rest) > 0; {
+		ch, n := utf8.DecodeRuneInString(rest)
+		if ch == utf8.RuneError && n == 1 {
+			r.Fail(ErrInvalidUTF8)
+			return
+		}
+		units++
+		if ch > 0xffff {
+			units++
+		}
+		if units > maxChars {
+			r.Fail(ErrStringTooLong)
+			return
+		}
+		rest = rest[n:]
+	}
+	r.String(s)
 }

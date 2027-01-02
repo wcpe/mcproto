@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/hex"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/wcpe/mcproto/data"
@@ -11,6 +12,7 @@ import (
 	"github.com/wcpe/mcproto/genproto/p4"
 	"github.com/wcpe/mcproto/genproto/p5"
 	"github.com/wcpe/mcproto/genproto/p763"
+	"github.com/wcpe/mcproto/genproto/p779"
 	"github.com/wcpe/mcproto/internal/wire"
 	"github.com/wcpe/mcproto/schema"
 	"github.com/wcpe/mcproto/session"
@@ -179,5 +181,39 @@ func TestCompressedNBTAbsentAndEmpty(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func TestStringEncodingBounds(t *testing.T) {
+	reg, err := version.NewRegistry().Load(779)
+	if err != nil {
+		t.Fatal(err)
+	}
+	valid := strings.Repeat("😀", 16383) + "x"
+	for _, tc := range []struct {
+		name, text string
+		want       error
+	}{
+		{"limit", valid, nil}, {"extra", valid + "x", wire.ErrStringTooLong}, {"invalid", "\xff", wire.ErrInvalidUTF8},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := wire.NewWriter()
+			p779.EncodeC2SNameItem(w, &p779.C2SNameItem{Name: tc.text})
+			if !errors.Is(w.Err(), tc.want) || tc.want != nil && w.Bytes() != nil {
+				t.Errorf("生成包错误 %v", w.Err())
+			}
+			for _, ty := range []schema.Type{schema.Native("string"), schema.Native("pstring"), &schema.Pstring{}} {
+				raw, err := schema.Encode(reg, ty, tc.text)
+				if !errors.Is(err, tc.want) || tc.want != nil && raw != nil {
+					t.Errorf("解释器错误 %v", err)
+				}
+				if tc.want == nil {
+					r := wire.NewReader(raw)
+					if r.VarInt() != 65533 || r.Remaining() != 65533 || !bytes.Equal(r.Rest(), []byte(tc.text)) || !bytes.Equal(raw, w.Bytes()) {
+						t.Fatal("有效边界字符串未按实际字节数编码")
+					}
+				}
+			}
+		})
 	}
 }
