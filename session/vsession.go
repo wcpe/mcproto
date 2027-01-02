@@ -21,8 +21,8 @@ type VersionedConn struct {
 	Reg       *schema.Registry
 	Protocol  int32
 	ownEntity atomic.Int32
-	// 首次位置基准由收包循环维护，后续传送不再等待。
-	firstPositionTick time.Time
+	// 重生沿用原来的短等待，初次进服不能用墙钟时间推断服务端已经执行玩家 tick。
+	respawnNotBefore time.Time
 	// OnCorrection 接管原版传送校正，调用方在同一移动锁内解析相对位置并调用 ConfirmPosition。
 	// 未设置时保留 OnTeleport 的原始坐标通知与自动确认。
 	OnCorrection func(PositionCorrection) error
@@ -311,7 +311,7 @@ func (v *VersionedConn) sendByID(state, dir string, id int32, name string, value
 	if err := schema.Write(v.Reg, ty, values, body, nil); err != nil {
 		return fmt.Errorf("协议 %d 的 %s.%s 包 %s 编码失败: %w", v.Protocol, state, dir, name, err)
 	}
-	return v.sendAt(v.Protocol, StatePlay, body.Bytes())
+	return v.enqueuePlay(name, body.Bytes())
 }
 
 // HandleFrame 版本无关包分派：keepalive 应答与传送确认按语义名识别。
@@ -337,15 +337,19 @@ func (v *VersionedConn) HandleFrame(payload []byte) (string, bool, error) {
 	}
 	switch name {
 	case "login", "respawn":
-		if profile.For(v.Protocol).TeleportPose {
-			v.firstPositionTick = time.Now().Add(time.Second / 20)
-		}
 		// 1.7 挥臂包需要发送自己的实体编号，保留原包给上层处理。
 		if name == "login" && v.Protocol <= 5 && r.Remaining() >= 4 {
 			peek := *r
 			v.ownEntity.Store(peek.Int32())
 		}
-		return name, false, v.observeWorldChange(name, r)
+		if err := v.observeWorldChange(name, r); err != nil {
+			return name, false, err
+		}
+		v.respawnNotBefore = time.Time{}
+		if name == "respawn" && profile.For(v.Protocol).TeleportPose {
+			v.respawnNotBefore = time.Now().Add(time.Second / 20)
+		}
+		return name, false, nil
 	case "transaction":
 		// 旧版容器点击被拒绝后必须回执，否则服务端冻结同一窗口的后续交易。
 		window, action, accepted := r.Byte(), r.Int16(), r.Bool()
@@ -429,11 +433,9 @@ func (v *VersionedConn) HandleFrame(payload []byte) (string, bool, error) {
 		if !correction.validPosition() || !validAngles(correction.Yaw, correction.Pitch) || !finite(correction.DX) || !finite(correction.DY) || !finite(correction.DZ) {
 			return name, true, fmt.Errorf("位置校正包含非有限值")
 		}
-		// 26.3 起确认包会直接参与服务端的当拍位移计算。新世界在第一拍才初始化
-		// 基准坐标，提前确认会把整个出生坐标当成从原点开始的位移。
-		if !v.firstPositionTick.IsZero() {
-			delay := time.Until(v.firstPositionTick)
-			v.firstPositionTick = time.Time{}
+		if !v.respawnNotBefore.IsZero() {
+			delay := time.Until(v.respawnNotBefore)
+			v.respawnNotBefore = time.Time{}
 			if delay > 0 && v.Conn != nil {
 				timer := time.NewTimer(delay)
 				select {
@@ -540,8 +542,11 @@ func (v *VersionedConn) SendPlayTyped(name string, packet any) error {
 	w := wire.NewWriterCap(64)
 	w.VarInt(codec.ID)
 	codec.Encode(w, packet)
+	if err := w.Err(); err != nil {
+		return err
+	}
 	if name == "configuration_acknowledged" {
 		return v.acknowledgeConfiguration(w.Bytes())
 	}
-	return v.sendAt(v.Protocol, StatePlay, w.Bytes())
+	return v.enqueuePlay(name, w.Bytes())
 }

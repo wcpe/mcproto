@@ -19,39 +19,32 @@ type PositionStep struct {
 	TickOffset int32
 }
 
+// 直接读取连续的位移，避免每步生成临时字段表。无插值时只有三个定点数。
 func (e *EntityEvent) readRelativeSteps(v *VersionedConn, r *wire.Reader) error {
-	name := schema.Native("entityDelta")
+	flags := r.VarInt()
+	if r.Err() != nil || flags < 0 {
+		return errInvalidEntity
+	}
+	e.OnGround = flags&1 != 0
+	count := int(flags >> 1)
+	if count == 0 {
+		e.DX, e.DY, e.DZ = r.Int16(), r.Int16(), r.Int16()
+		return r.Err()
+	}
 	if v.Protocol >= 778 {
-		name = "entityDeltaV2"
+		e.StartImmediately = entityBool(r)
 	}
-	x, err := schema.Read(v.Reg, name, r, nil)
-	if err != nil {
-		return err
-	}
-	m, ok := x.(map[string]any)
-	if !ok {
+	// 每步至少一个 VarInt 和三个 short。截断输入不能触发按声明数量分配。
+	if r.Err() != nil || count > r.Remaining()/7 {
 		return errInvalidEntity
 	}
-	e.OnGround, _ = m["onGround"].(bool)
-	e.StartImmediately, _ = m["startImmediately"].(bool)
-	steps, _ := m["steps"].([]any)
-	if len(steps) == 0 {
-		return errInvalidEntity
-	}
-	for _, raw := range steps {
-		step, _ := raw.(map[string]any)
-		x, xOK := step["dX"].(int16)
-		y, yOK := step["dY"].(int16)
-		z, zOK := step["dZ"].(int16)
-		ticks, tOK := step["ticks"].(int32)
-		if !xOK || !yOK || !zOK || !tOK {
-			return errInvalidEntity
+	e.RelativeSteps = make([]RelativeStep, count)
+	for i := range e.RelativeSteps {
+		ticks := r.VarInt()
+		e.RelativeSteps[i] = RelativeStep{DX: r.Int16(), DY: r.Int16(), DZ: r.Int16(), Ticks: ticks}
+		if r.Err() != nil {
+			return r.Err()
 		}
-		if m["stepped"] != true {
-			e.DX, e.DY, e.DZ = x, y, z
-			return nil
-		}
-		e.RelativeSteps = append(e.RelativeSteps, RelativeStep{x, y, z, ticks})
 	}
 	return nil
 }

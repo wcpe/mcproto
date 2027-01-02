@@ -35,7 +35,7 @@ func trackPose(v *session.VersionedConn, pose *session.PlayerPose) {
 
 安装回调后，用 [`HandleFrame` 读循环](lifecycle.md#驱动重配置)分派 play 帧。示例替换该读循环中的校正回调。移动循环也要把自己上报的姿态写入同一份状态。断开时丢弃旧连接、回调和姿态，重连时重新初始化。不要按传送编号跨连接去重。
 
-- 设置 `OnCorrection` 后，应用接管位置确认。通过 `Resolve` 得到绝对姿态，再调用一次 `ConfirmPosition`。1.7 和 1.8 没有传送编号，只回报移动。协议 107 至 776 按顺序发送 `teleport_confirm` 和 `position_look`。这两帧共用一个写队列位置，满队列时同时失败。协议 777 起，确认本身包含坐标和视角，无需补发第二帧。
+- 设置 `OnCorrection` 后，应用接管位置确认。通过 `Resolve` 得到绝对姿态，再调用一次 `ConfirmPosition`。1.7 和 1.8 没有传送编号，只回报移动。协议 107 至 776 按顺序发送 `teleport_confirm` 和 `position_look`。这两帧共用一个写队列位置，满队列时同时失败。协议 777 起，确认本身包含坐标和视角。收到游戏阶段的 `login` 后，首次位置确认前会先发送不含坐标和视角的 `flying` 状态帧，使服务端在首个玩家 tick 之前也能用出生点校验位移。自动补发时两帧共用一个写队列位置。如果调用方已在本轮同步状态，则不再补发。后续普通校正只发带姿态的确认。
 - 未设置 `OnCorrection` 时，`OnTeleport` 只通知包内坐标。协议 107 至 776 自动确认编号。777 起自动处理绝对姿态，遇到相对校正必须由应用基于旧姿态解析后确认。仅确认编号的 `ConfirmTeleport` 不适用于这种格式。
 - `player_rotation` 没有传送编号。`OnRotation` 只更新视角，保留坐标和速度。需要回报视角时由应用调用 `SendMovement`。不设置回调时，`HandleFrame` 保持 `consumed=false`，原有自行解码逻辑可继续使用。
 - 通过 [`PendingWorldChange`](lifecycle.md#在校正回调中识别上下文) 区分进入世界、重生后的首次位置同步与普通校正。单独的视角包不会消耗这个信号。发送成功只说明应答已入队，判断实际位置仍要观察服务端。

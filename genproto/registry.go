@@ -3,13 +3,34 @@ package genproto
 import "github.com/wcpe/mcproto/internal/wire"
 
 // SimpleCodec 直译包通用 codec 面：生产分派与测试对拍双用。
-// 类型安全说明：Encode/Decode 闭包内部做类型断言——生产直调具体类型
-// 不经过本表，本表面向「按名分派」场景，断言失败即编程错误立即暴露。
+// 按名分派时类型错误写入 Reader/Writer，不能让一个 Bot 的错误参数中断整个进程。
 type SimpleCodec struct {
 	ID     int32
 	New    func() any
 	Encode func(w *wire.Writer, v any)
 	Decode func(r *wire.Reader, v any)
+}
+
+// Bind 将同一个包的读写函数绑定到统一类型。版本不同的同名包也必须拒绝交叉使用。
+func Bind[T any](id int32, encode func(*wire.Writer, *T), decode func(*wire.Reader, *T)) SimpleCodec {
+	return SimpleCodec{ID: id, New: func() any { return new(T) },
+		Encode: func(w *wire.Writer, v any) {
+			p, ok := v.(*T)
+			if !ok || p == nil {
+				w.Fail(wire.ErrPacketType)
+				return
+			}
+			encode(w, p)
+		},
+		Decode: func(r *wire.Reader, v any) {
+			p, ok := v.(*T)
+			if !ok || p == nil {
+				r.Fail(wire.ErrPacketType)
+				return
+			}
+			decode(r, p)
+		},
+	}
 }
 
 // registry 协议号 → 直译包 codec 表（init 注册填充）。

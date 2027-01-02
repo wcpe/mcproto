@@ -137,7 +137,7 @@ type S2CChat struct {
 
 // EncodeS2CChat 静态编码（字节级与解释器对拍锁定）
 func EncodeS2CChat(w *wire.Writer, v *S2CChat) {
-	w.String(v.Message)
+	w.StringBounded(v.Message, 32767)
 	w.Byte(byte(v.Position))
 	_, _ = w.Write(v.Sender[:])
 }
@@ -224,7 +224,7 @@ type S2CCraftRecipeResponse struct {
 // EncodeS2CCraftRecipeResponse 静态编码（字节级与解释器对拍锁定）
 func EncodeS2CCraftRecipeResponse(w *wire.Writer, v *S2CCraftRecipeResponse) {
 	w.Byte(byte(v.WindowId))
-	w.String(v.Recipe)
+	w.StringBounded(v.Recipe, 32767)
 }
 
 // DecodeS2CCraftRecipeResponse 静态解码（零中间map分配）
@@ -288,6 +288,9 @@ func EncodeS2CEntityDestroy(w *wire.Writer, v *S2CEntityDestroy) {
 func DecodeS2CEntityDestroy(r *wire.Reader, v *S2CEntityDestroy) {
 	var cn2 int32
 	cn2 = r.VarInt()
+	if !r.ArrayCount(cn2, 1) {
+		return
+	}
 	v.EntityIds = make([]int32, cn2)
 	for i0 := range v.EntityIds {
 		v.EntityIds[i0] = r.VarInt()
@@ -614,7 +617,7 @@ type S2CKickDisconnect struct {
 
 // EncodeS2CKickDisconnect 静态编码（字节级与解释器对拍锁定）
 func EncodeS2CKickDisconnect(w *wire.Writer, v *S2CKickDisconnect) {
-	w.String(v.Reason)
+	w.StringBounded(v.Reason, 32767)
 }
 
 // DecodeS2CKickDisconnect 静态解码（零中间map分配）
@@ -720,7 +723,7 @@ type S2CNamedSoundEffect struct {
 
 // EncodeS2CNamedSoundEffect 静态编码（字节级与解释器对拍锁定）
 func EncodeS2CNamedSoundEffect(w *wire.Writer, v *S2CNamedSoundEffect) {
-	w.String(v.SoundName)
+	w.StringBounded(v.SoundName, 32767)
 	w.VarInt(int32(v.SoundCategory))
 	w.Int32(int32(v.X))
 	w.Int32(int32(v.Y))
@@ -798,7 +801,7 @@ type S2COpenWindow struct {
 func EncodeS2COpenWindow(w *wire.Writer, v *S2COpenWindow) {
 	w.VarInt(int32(v.WindowId))
 	w.VarInt(int32(v.InventoryType))
-	w.String(v.WindowTitle)
+	w.StringBounded(v.WindowTitle, 32767)
 }
 
 // DecodeS2COpenWindow 静态解码（零中间map分配）
@@ -822,8 +825,8 @@ type S2CPlayerlistHeader struct {
 
 // EncodeS2CPlayerlistHeader 静态编码（字节级与解释器对拍锁定）
 func EncodeS2CPlayerlistHeader(w *wire.Writer, v *S2CPlayerlistHeader) {
-	w.String(v.Header)
-	w.String(v.Footer)
+	w.StringBounded(v.Header, 32767)
+	w.StringBounded(v.Footer, 32767)
 }
 
 // DecodeS2CPlayerlistHeader 静态解码（零中间map分配）
@@ -923,8 +926,8 @@ type S2CResourcePackSend struct {
 
 // EncodeS2CResourcePackSend 静态编码（字节级与解释器对拍锁定）
 func EncodeS2CResourcePackSend(w *wire.Writer, v *S2CResourcePackSend) {
-	w.String(v.Url)
-	w.String(v.Hash)
+	w.StringBounded(v.Url, 32767)
+	w.StringBounded(v.Hash, 32767)
 }
 
 // DecodeS2CResourcePackSend 静态解码（零中间map分配）
@@ -947,8 +950,8 @@ type S2CRespawn struct {
 
 // EncodeS2CRespawn 静态编码（字节级与解释器对拍锁定）
 func EncodeS2CRespawn(w *wire.Writer, v *S2CRespawn) {
-	w.String(v.Dimension)
-	w.String(v.WorldName)
+	w.StringBounded(v.Dimension, 32767)
+	w.StringBounded(v.WorldName, 32767)
 	w.Int64(int64(v.HashedSeed))
 	w.Byte(byte(v.Gamemode))
 	w.Byte(byte(v.PreviousGamemode))
@@ -978,7 +981,7 @@ type S2CScoreboardDisplayObjective struct {
 // EncodeS2CScoreboardDisplayObjective 静态编码（字节级与解释器对拍锁定）
 func EncodeS2CScoreboardDisplayObjective(w *wire.Writer, v *S2CScoreboardDisplayObjective) {
 	w.Byte(byte(v.Position))
-	w.String(v.Name)
+	w.StringBounded(v.Name, 32767)
 }
 
 // DecodeS2CScoreboardDisplayObjective 静态解码（零中间map分配）
@@ -1012,12 +1015,13 @@ type S2CSelectAdvancementTab struct {
 func EncodeS2CSelectAdvancementTab(w *wire.Writer, v *S2CSelectAdvancementTab) {
 	w.Bool(v.Id != nil)
 	if v.Id != nil {
-		w.String((*v.Id))
+		w.StringBounded((*v.Id), 32767)
 	}
 }
 
 // DecodeS2CSelectAdvancementTab 静态解码（零中间map分配）
 func DecodeS2CSelectAdvancementTab(r *wire.Reader, v *S2CSelectAdvancementTab) {
+	v.Id = nil
 	if r.Bool() {
 		var ov3 string
 		ov3 = r.String(32767)
@@ -1063,6 +1067,9 @@ func DecodeS2CSetPassengers(r *wire.Reader, v *S2CSetPassengers) {
 	v.EntityId = r.VarInt()
 	var cn5 int32
 	cn5 = r.VarInt()
+	if !r.ArrayCount(cn5, 1) {
+		return
+	}
 	v.Passengers = make([]int32, cn5)
 	for i0 := range v.Passengers {
 		v.Passengers[i0] = r.VarInt()
@@ -1511,7 +1518,7 @@ type C2SChat struct {
 
 // EncodeC2SChat 静态编码（字节级与解释器对拍锁定）
 func EncodeC2SChat(w *wire.Writer, v *C2SChat) {
-	w.String(v.Message)
+	w.StringBounded(v.Message, 32767)
 }
 
 // DecodeC2SChat 静态解码（零中间map分配）
@@ -1549,7 +1556,7 @@ type C2SCraftRecipeRequest struct {
 // EncodeC2SCraftRecipeRequest 静态编码（字节级与解释器对拍锁定）
 func EncodeC2SCraftRecipeRequest(w *wire.Writer, v *C2SCraftRecipeRequest) {
 	w.Byte(byte(v.WindowId))
-	w.String(v.Recipe)
+	w.StringBounded(v.Recipe, 32767)
 	w.Bool(v.MakeAll)
 }
 
@@ -1698,7 +1705,7 @@ type C2SNameItem struct {
 
 // EncodeC2SNameItem 静态编码（字节级与解释器对拍锁定）
 func EncodeC2SNameItem(w *wire.Writer, v *C2SNameItem) {
-	w.String(v.Name)
+	w.StringBounded(v.Name, 32767)
 }
 
 // DecodeC2SNameItem 静态解码（零中间map分配）
@@ -1870,7 +1877,7 @@ type C2SSettings struct {
 
 // EncodeC2SSettings 静态编码（字节级与解释器对拍锁定）
 func EncodeC2SSettings(w *wire.Writer, v *C2SSettings) {
-	w.String(v.Locale)
+	w.StringBounded(v.Locale, 32767)
 	w.Byte(byte(v.ViewDistance))
 	w.VarInt(int32(v.ChatFlags))
 	w.Bool(v.ChatColors)
@@ -1951,7 +1958,7 @@ type C2STabComplete struct {
 // EncodeC2STabComplete 静态编码（字节级与解释器对拍锁定）
 func EncodeC2STabComplete(w *wire.Writer, v *C2STabComplete) {
 	w.VarInt(int32(v.TransactionId))
-	w.String(v.Text)
+	w.StringBounded(v.Text, 32767)
 }
 
 // DecodeC2STabComplete 静态解码（零中间map分配）
@@ -2014,7 +2021,7 @@ type C2SUpdateCommandBlockMinecart struct {
 // EncodeC2SUpdateCommandBlockMinecart 静态编码（字节级与解释器对拍锁定）
 func EncodeC2SUpdateCommandBlockMinecart(w *wire.Writer, v *C2SUpdateCommandBlockMinecart) {
 	w.VarInt(int32(v.EntityId))
-	w.String(v.Command)
+	w.StringBounded(v.Command, 32767)
 	w.Bool(v.TrackOutput)
 }
 
@@ -2129,239 +2136,81 @@ type C2SWindowClick struct {
 
 // Codecs 键 "dir/name"（dir 为 toClient/toServer）。
 var Codecs = map[string]genproto.SimpleCodec{
-	"toClient/abilities": {ID: 49, New: func() any { return &S2CAbilities{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CAbilities(w, v.(*S2CAbilities)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CAbilities(r, v.(*S2CAbilities)) }},
-	"toClient/animation": {ID: 5, New: func() any { return &S2CAnimation{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CAnimation(w, v.(*S2CAnimation)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CAnimation(r, v.(*S2CAnimation)) }},
-	"toClient/attach_entity": {ID: 69, New: func() any { return &S2CAttachEntity{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CAttachEntity(w, v.(*S2CAttachEntity)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CAttachEntity(r, v.(*S2CAttachEntity)) }},
-	"toClient/camera": {ID: 62, New: func() any { return &S2CCamera{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CCamera(w, v.(*S2CCamera)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CCamera(r, v.(*S2CCamera)) }},
-	"toClient/chat": {ID: 14, New: func() any { return &S2CChat{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CChat(w, v.(*S2CChat)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CChat(r, v.(*S2CChat)) }},
-	"toClient/close_window": {ID: 19, New: func() any { return &S2CCloseWindow{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CCloseWindow(w, v.(*S2CCloseWindow)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CCloseWindow(r, v.(*S2CCloseWindow)) }},
-	"toClient/collect": {ID: 85, New: func() any { return &S2CCollect{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CCollect(w, v.(*S2CCollect)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CCollect(r, v.(*S2CCollect)) }},
-	"toClient/craft_progress_bar": {ID: 21, New: func() any { return &S2CCraftProgressBar{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CCraftProgressBar(w, v.(*S2CCraftProgressBar)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CCraftProgressBar(r, v.(*S2CCraftProgressBar)) }},
-	"toClient/craft_recipe_response": {ID: 48, New: func() any { return &S2CCraftRecipeResponse{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CCraftRecipeResponse(w, v.(*S2CCraftRecipeResponse)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CCraftRecipeResponse(r, v.(*S2CCraftRecipeResponse)) }},
-	"toClient/entity": {ID: 43, New: func() any { return &S2CEntity{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CEntity(w, v.(*S2CEntity)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CEntity(r, v.(*S2CEntity)) }},
-	"toClient/entity_destroy": {ID: 55, New: func() any { return &S2CEntityDestroy{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CEntityDestroy(w, v.(*S2CEntityDestroy)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CEntityDestroy(r, v.(*S2CEntityDestroy)) }},
-	"toClient/entity_effect": {ID: 89, New: func() any { return &S2CEntityEffect{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CEntityEffect(w, v.(*S2CEntityEffect)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CEntityEffect(r, v.(*S2CEntityEffect)) }},
-	"toClient/entity_head_rotation": {ID: 59, New: func() any { return &S2CEntityHeadRotation{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CEntityHeadRotation(w, v.(*S2CEntityHeadRotation)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CEntityHeadRotation(r, v.(*S2CEntityHeadRotation)) }},
-	"toClient/entity_look": {ID: 42, New: func() any { return &S2CEntityLook{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CEntityLook(w, v.(*S2CEntityLook)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CEntityLook(r, v.(*S2CEntityLook)) }},
-	"toClient/entity_move_look": {ID: 41, New: func() any { return &S2CEntityMoveLook{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CEntityMoveLook(w, v.(*S2CEntityMoveLook)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CEntityMoveLook(r, v.(*S2CEntityMoveLook)) }},
-	"toClient/entity_sound_effect": {ID: 80, New: func() any { return &S2CEntitySoundEffect{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CEntitySoundEffect(w, v.(*S2CEntitySoundEffect)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CEntitySoundEffect(r, v.(*S2CEntitySoundEffect)) }},
-	"toClient/entity_status": {ID: 27, New: func() any { return &S2CEntityStatus{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CEntityStatus(w, v.(*S2CEntityStatus)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CEntityStatus(r, v.(*S2CEntityStatus)) }},
-	"toClient/entity_teleport": {ID: 86, New: func() any { return &S2CEntityTeleport{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CEntityTeleport(w, v.(*S2CEntityTeleport)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CEntityTeleport(r, v.(*S2CEntityTeleport)) }},
-	"toClient/experience": {ID: 72, New: func() any { return &S2CExperience{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CExperience(w, v.(*S2CExperience)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CExperience(r, v.(*S2CExperience)) }},
-	"toClient/held_item_slot": {ID: 63, New: func() any { return &S2CHeldItemSlot{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CHeldItemSlot(w, v.(*S2CHeldItemSlot)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CHeldItemSlot(r, v.(*S2CHeldItemSlot)) }},
-	"toClient/keep_alive": {ID: 32, New: func() any { return &S2CKeepAlive{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CKeepAlive(w, v.(*S2CKeepAlive)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CKeepAlive(r, v.(*S2CKeepAlive)) }},
-	"toClient/kick_disconnect": {ID: 26, New: func() any { return &S2CKickDisconnect{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CKickDisconnect(w, v.(*S2CKickDisconnect)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CKickDisconnect(r, v.(*S2CKickDisconnect)) }},
-	"toClient/named_entity_spawn": {ID: 4, New: func() any { return &S2CNamedEntitySpawn{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CNamedEntitySpawn(w, v.(*S2CNamedEntitySpawn)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CNamedEntitySpawn(r, v.(*S2CNamedEntitySpawn)) }},
-	"toClient/named_sound_effect": {ID: 25, New: func() any { return &S2CNamedSoundEffect{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CNamedSoundEffect(w, v.(*S2CNamedSoundEffect)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CNamedSoundEffect(r, v.(*S2CNamedSoundEffect)) }},
-	"toClient/open_book": {ID: 45, New: func() any { return &S2COpenBook{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2COpenBook(w, v.(*S2COpenBook)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2COpenBook(r, v.(*S2COpenBook)) }},
-	"toClient/open_horse_window": {ID: 31, New: func() any { return &S2COpenHorseWindow{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2COpenHorseWindow(w, v.(*S2COpenHorseWindow)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2COpenHorseWindow(r, v.(*S2COpenHorseWindow)) }},
-	"toClient/open_window": {ID: 46, New: func() any { return &S2COpenWindow{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2COpenWindow(w, v.(*S2COpenWindow)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2COpenWindow(r, v.(*S2COpenWindow)) }},
-	"toClient/playerlist_header": {ID: 83, New: func() any { return &S2CPlayerlistHeader{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CPlayerlistHeader(w, v.(*S2CPlayerlistHeader)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CPlayerlistHeader(r, v.(*S2CPlayerlistHeader)) }},
-	"toClient/position": {ID: 53, New: func() any { return &S2CPosition{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CPosition(w, v.(*S2CPosition)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CPosition(r, v.(*S2CPosition)) }},
-	"toClient/rel_entity_move": {ID: 40, New: func() any { return &S2CRelEntityMove{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CRelEntityMove(w, v.(*S2CRelEntityMove)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CRelEntityMove(r, v.(*S2CRelEntityMove)) }},
-	"toClient/remove_entity_effect": {ID: 56, New: func() any { return &S2CRemoveEntityEffect{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CRemoveEntityEffect(w, v.(*S2CRemoveEntityEffect)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CRemoveEntityEffect(r, v.(*S2CRemoveEntityEffect)) }},
-	"toClient/resource_pack_send": {ID: 57, New: func() any { return &S2CResourcePackSend{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CResourcePackSend(w, v.(*S2CResourcePackSend)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CResourcePackSend(r, v.(*S2CResourcePackSend)) }},
-	"toClient/respawn": {ID: 58, New: func() any { return &S2CRespawn{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CRespawn(w, v.(*S2CRespawn)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CRespawn(r, v.(*S2CRespawn)) }},
-	"toClient/scoreboard_display_objective": {ID: 67, New: func() any { return &S2CScoreboardDisplayObjective{} },
-		Encode: func(w *wire.Writer, v any) {
-			EncodeS2CScoreboardDisplayObjective(w, v.(*S2CScoreboardDisplayObjective))
-		},
-		Decode: func(r *wire.Reader, v any) {
-			DecodeS2CScoreboardDisplayObjective(r, v.(*S2CScoreboardDisplayObjective))
-		}},
-	"toClient/select_advancement_tab": {ID: 60, New: func() any { return &S2CSelectAdvancementTab{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CSelectAdvancementTab(w, v.(*S2CSelectAdvancementTab)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CSelectAdvancementTab(r, v.(*S2CSelectAdvancementTab)) }},
-	"toClient/set_cooldown": {ID: 23, New: func() any { return &S2CSetCooldown{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CSetCooldown(w, v.(*S2CSetCooldown)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CSetCooldown(r, v.(*S2CSetCooldown)) }},
-	"toClient/set_passengers": {ID: 75, New: func() any { return &S2CSetPassengers{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CSetPassengers(w, v.(*S2CSetPassengers)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CSetPassengers(r, v.(*S2CSetPassengers)) }},
-	"toClient/sound_effect": {ID: 81, New: func() any { return &S2CSoundEffect{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CSoundEffect(w, v.(*S2CSoundEffect)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CSoundEffect(r, v.(*S2CSoundEffect)) }},
-	"toClient/spawn_entity_experience_orb": {ID: 1, New: func() any { return &S2CSpawnEntityExperienceOrb{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CSpawnEntityExperienceOrb(w, v.(*S2CSpawnEntityExperienceOrb)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CSpawnEntityExperienceOrb(r, v.(*S2CSpawnEntityExperienceOrb)) }},
-	"toClient/transaction": {ID: 18, New: func() any { return &S2CTransaction{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CTransaction(w, v.(*S2CTransaction)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CTransaction(r, v.(*S2CTransaction)) }},
-	"toClient/unload_chunk": {ID: 29, New: func() any { return &S2CUnloadChunk{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CUnloadChunk(w, v.(*S2CUnloadChunk)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CUnloadChunk(r, v.(*S2CUnloadChunk)) }},
-	"toClient/update_health": {ID: 73, New: func() any { return &S2CUpdateHealth{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CUpdateHealth(w, v.(*S2CUpdateHealth)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CUpdateHealth(r, v.(*S2CUpdateHealth)) }},
-	"toClient/update_time": {ID: 78, New: func() any { return &S2CUpdateTime{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CUpdateTime(w, v.(*S2CUpdateTime)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CUpdateTime(r, v.(*S2CUpdateTime)) }},
-	"toClient/update_view_distance": {ID: 65, New: func() any { return &S2CUpdateViewDistance{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CUpdateViewDistance(w, v.(*S2CUpdateViewDistance)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CUpdateViewDistance(r, v.(*S2CUpdateViewDistance)) }},
-	"toClient/update_view_position": {ID: 64, New: func() any { return &S2CUpdateViewPosition{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CUpdateViewPosition(w, v.(*S2CUpdateViewPosition)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CUpdateViewPosition(r, v.(*S2CUpdateViewPosition)) }},
-	"toClient/vehicle_move": {ID: 44, New: func() any { return &S2CVehicleMove{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CVehicleMove(w, v.(*S2CVehicleMove)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CVehicleMove(r, v.(*S2CVehicleMove)) }},
-	"toServer/abilities": {ID: 26, New: func() any { return &C2SAbilities{} },
-		Encode: func(w *wire.Writer, v any) { EncodeC2SAbilities(w, v.(*C2SAbilities)) },
-		Decode: func(r *wire.Reader, v any) { DecodeC2SAbilities(r, v.(*C2SAbilities)) }},
-	"toServer/arm_animation": {ID: 43, New: func() any { return &C2SArmAnimation{} },
-		Encode: func(w *wire.Writer, v any) { EncodeC2SArmAnimation(w, v.(*C2SArmAnimation)) },
-		Decode: func(r *wire.Reader, v any) { DecodeC2SArmAnimation(r, v.(*C2SArmAnimation)) }},
-	"toServer/chat": {ID: 3, New: func() any { return &C2SChat{} },
-		Encode: func(w *wire.Writer, v any) { EncodeC2SChat(w, v.(*C2SChat)) },
-		Decode: func(r *wire.Reader, v any) { DecodeC2SChat(r, v.(*C2SChat)) }},
-	"toServer/close_window": {ID: 10, New: func() any { return &C2SCloseWindow{} },
-		Encode: func(w *wire.Writer, v any) { EncodeC2SCloseWindow(w, v.(*C2SCloseWindow)) },
-		Decode: func(r *wire.Reader, v any) { DecodeC2SCloseWindow(r, v.(*C2SCloseWindow)) }},
-	"toServer/craft_recipe_request": {ID: 25, New: func() any { return &C2SCraftRecipeRequest{} },
-		Encode: func(w *wire.Writer, v any) { EncodeC2SCraftRecipeRequest(w, v.(*C2SCraftRecipeRequest)) },
-		Decode: func(r *wire.Reader, v any) { DecodeC2SCraftRecipeRequest(r, v.(*C2SCraftRecipeRequest)) }},
-	"toServer/enchant_item": {ID: 8, New: func() any { return &C2SEnchantItem{} },
-		Encode: func(w *wire.Writer, v any) { EncodeC2SEnchantItem(w, v.(*C2SEnchantItem)) },
-		Decode: func(r *wire.Reader, v any) { DecodeC2SEnchantItem(r, v.(*C2SEnchantItem)) }},
-	"toServer/flying": {ID: 21, New: func() any { return &C2SFlying{} },
-		Encode: func(w *wire.Writer, v any) { EncodeC2SFlying(w, v.(*C2SFlying)) },
-		Decode: func(r *wire.Reader, v any) { DecodeC2SFlying(r, v.(*C2SFlying)) }},
-	"toServer/held_item_slot": {ID: 36, New: func() any { return &C2SHeldItemSlot{} },
-		Encode: func(w *wire.Writer, v any) { EncodeC2SHeldItemSlot(w, v.(*C2SHeldItemSlot)) },
-		Decode: func(r *wire.Reader, v any) { DecodeC2SHeldItemSlot(r, v.(*C2SHeldItemSlot)) }},
-	"toServer/keep_alive": {ID: 16, New: func() any { return &C2SKeepAlive{} },
-		Encode: func(w *wire.Writer, v any) { EncodeC2SKeepAlive(w, v.(*C2SKeepAlive)) },
-		Decode: func(r *wire.Reader, v any) { DecodeC2SKeepAlive(r, v.(*C2SKeepAlive)) }},
-	"toServer/lock_difficulty": {ID: 17, New: func() any { return &C2SLockDifficulty{} },
-		Encode: func(w *wire.Writer, v any) { EncodeC2SLockDifficulty(w, v.(*C2SLockDifficulty)) },
-		Decode: func(r *wire.Reader, v any) { DecodeC2SLockDifficulty(r, v.(*C2SLockDifficulty)) }},
-	"toServer/look": {ID: 20, New: func() any { return &C2SLook{} },
-		Encode: func(w *wire.Writer, v any) { EncodeC2SLook(w, v.(*C2SLook)) },
-		Decode: func(r *wire.Reader, v any) { DecodeC2SLook(r, v.(*C2SLook)) }},
-	"toServer/name_item": {ID: 31, New: func() any { return &C2SNameItem{} },
-		Encode: func(w *wire.Writer, v any) { EncodeC2SNameItem(w, v.(*C2SNameItem)) },
-		Decode: func(r *wire.Reader, v any) { DecodeC2SNameItem(r, v.(*C2SNameItem)) }},
-	"toServer/pick_item": {ID: 24, New: func() any { return &C2SPickItem{} },
-		Encode: func(w *wire.Writer, v any) { EncodeC2SPickItem(w, v.(*C2SPickItem)) },
-		Decode: func(r *wire.Reader, v any) { DecodeC2SPickItem(r, v.(*C2SPickItem)) }},
-	"toServer/position": {ID: 18, New: func() any { return &C2SPosition{} },
-		Encode: func(w *wire.Writer, v any) { EncodeC2SPosition(w, v.(*C2SPosition)) },
-		Decode: func(r *wire.Reader, v any) { DecodeC2SPosition(r, v.(*C2SPosition)) }},
-	"toServer/position_look": {ID: 19, New: func() any { return &C2SPositionLook{} },
-		Encode: func(w *wire.Writer, v any) { EncodeC2SPositionLook(w, v.(*C2SPositionLook)) },
-		Decode: func(r *wire.Reader, v any) { DecodeC2SPositionLook(r, v.(*C2SPositionLook)) }},
-	"toServer/query_entity_nbt": {ID: 13, New: func() any { return &C2SQueryEntityNbt{} },
-		Encode: func(w *wire.Writer, v any) { EncodeC2SQueryEntityNbt(w, v.(*C2SQueryEntityNbt)) },
-		Decode: func(r *wire.Reader, v any) { DecodeC2SQueryEntityNbt(r, v.(*C2SQueryEntityNbt)) }},
-	"toServer/resource_pack_receive": {ID: 32, New: func() any { return &C2SResourcePackReceive{} },
-		Encode: func(w *wire.Writer, v any) { EncodeC2SResourcePackReceive(w, v.(*C2SResourcePackReceive)) },
-		Decode: func(r *wire.Reader, v any) { DecodeC2SResourcePackReceive(r, v.(*C2SResourcePackReceive)) }},
-	"toServer/select_trade": {ID: 34, New: func() any { return &C2SSelectTrade{} },
-		Encode: func(w *wire.Writer, v any) { EncodeC2SSelectTrade(w, v.(*C2SSelectTrade)) },
-		Decode: func(r *wire.Reader, v any) { DecodeC2SSelectTrade(r, v.(*C2SSelectTrade)) }},
-	"toServer/set_beacon_effect": {ID: 35, New: func() any { return &C2SSetBeaconEffect{} },
-		Encode: func(w *wire.Writer, v any) { EncodeC2SSetBeaconEffect(w, v.(*C2SSetBeaconEffect)) },
-		Decode: func(r *wire.Reader, v any) { DecodeC2SSetBeaconEffect(r, v.(*C2SSetBeaconEffect)) }},
-	"toServer/settings": {ID: 5, New: func() any { return &C2SSettings{} },
-		Encode: func(w *wire.Writer, v any) { EncodeC2SSettings(w, v.(*C2SSettings)) },
-		Decode: func(r *wire.Reader, v any) { DecodeC2SSettings(r, v.(*C2SSettings)) }},
-	"toServer/spectate": {ID: 44, New: func() any { return &C2SSpectate{} },
-		Encode: func(w *wire.Writer, v any) { EncodeC2SSpectate(w, v.(*C2SSpectate)) },
-		Decode: func(r *wire.Reader, v any) { DecodeC2SSpectate(r, v.(*C2SSpectate)) }},
-	"toServer/steer_boat": {ID: 23, New: func() any { return &C2SSteerBoat{} },
-		Encode: func(w *wire.Writer, v any) { EncodeC2SSteerBoat(w, v.(*C2SSteerBoat)) },
-		Decode: func(r *wire.Reader, v any) { DecodeC2SSteerBoat(r, v.(*C2SSteerBoat)) }},
-	"toServer/steer_vehicle": {ID: 29, New: func() any { return &C2SSteerVehicle{} },
-		Encode: func(w *wire.Writer, v any) { EncodeC2SSteerVehicle(w, v.(*C2SSteerVehicle)) },
-		Decode: func(r *wire.Reader, v any) { DecodeC2SSteerVehicle(r, v.(*C2SSteerVehicle)) }},
-	"toServer/tab_complete": {ID: 6, New: func() any { return &C2STabComplete{} },
-		Encode: func(w *wire.Writer, v any) { EncodeC2STabComplete(w, v.(*C2STabComplete)) },
-		Decode: func(r *wire.Reader, v any) { DecodeC2STabComplete(r, v.(*C2STabComplete)) }},
-	"toServer/teleport_confirm": {ID: 0, New: func() any { return &C2STeleportConfirm{} },
-		Encode: func(w *wire.Writer, v any) { EncodeC2STeleportConfirm(w, v.(*C2STeleportConfirm)) },
-		Decode: func(r *wire.Reader, v any) { DecodeC2STeleportConfirm(r, v.(*C2STeleportConfirm)) }},
-	"toServer/transaction": {ID: 7, New: func() any { return &C2STransaction{} },
-		Encode: func(w *wire.Writer, v any) { EncodeC2STransaction(w, v.(*C2STransaction)) },
-		Decode: func(r *wire.Reader, v any) { DecodeC2STransaction(r, v.(*C2STransaction)) }},
-	"toServer/update_command_block_minecart": {ID: 38, New: func() any { return &C2SUpdateCommandBlockMinecart{} },
-		Encode: func(w *wire.Writer, v any) {
-			EncodeC2SUpdateCommandBlockMinecart(w, v.(*C2SUpdateCommandBlockMinecart))
-		},
-		Decode: func(r *wire.Reader, v any) {
-			DecodeC2SUpdateCommandBlockMinecart(r, v.(*C2SUpdateCommandBlockMinecart))
-		}},
-	"toServer/use_item": {ID: 46, New: func() any { return &C2SUseItem{} },
-		Encode: func(w *wire.Writer, v any) { EncodeC2SUseItem(w, v.(*C2SUseItem)) },
-		Decode: func(r *wire.Reader, v any) { DecodeC2SUseItem(r, v.(*C2SUseItem)) }},
-	"toServer/vehicle_move": {ID: 22, New: func() any { return &C2SVehicleMove{} },
-		Encode: func(w *wire.Writer, v any) { EncodeC2SVehicleMove(w, v.(*C2SVehicleMove)) },
-		Decode: func(r *wire.Reader, v any) { DecodeC2SVehicleMove(r, v.(*C2SVehicleMove)) }},
+	"toClient/abilities":                     genproto.Bind(49, EncodeS2CAbilities, DecodeS2CAbilities),
+	"toClient/animation":                     genproto.Bind(5, EncodeS2CAnimation, DecodeS2CAnimation),
+	"toClient/attach_entity":                 genproto.Bind(69, EncodeS2CAttachEntity, DecodeS2CAttachEntity),
+	"toClient/camera":                        genproto.Bind(62, EncodeS2CCamera, DecodeS2CCamera),
+	"toClient/chat":                          genproto.Bind(14, EncodeS2CChat, DecodeS2CChat),
+	"toClient/close_window":                  genproto.Bind(19, EncodeS2CCloseWindow, DecodeS2CCloseWindow),
+	"toClient/collect":                       genproto.Bind(85, EncodeS2CCollect, DecodeS2CCollect),
+	"toClient/craft_progress_bar":            genproto.Bind(21, EncodeS2CCraftProgressBar, DecodeS2CCraftProgressBar),
+	"toClient/craft_recipe_response":         genproto.Bind(48, EncodeS2CCraftRecipeResponse, DecodeS2CCraftRecipeResponse),
+	"toClient/entity":                        genproto.Bind(43, EncodeS2CEntity, DecodeS2CEntity),
+	"toClient/entity_destroy":                genproto.Bind(55, EncodeS2CEntityDestroy, DecodeS2CEntityDestroy),
+	"toClient/entity_effect":                 genproto.Bind(89, EncodeS2CEntityEffect, DecodeS2CEntityEffect),
+	"toClient/entity_head_rotation":          genproto.Bind(59, EncodeS2CEntityHeadRotation, DecodeS2CEntityHeadRotation),
+	"toClient/entity_look":                   genproto.Bind(42, EncodeS2CEntityLook, DecodeS2CEntityLook),
+	"toClient/entity_move_look":              genproto.Bind(41, EncodeS2CEntityMoveLook, DecodeS2CEntityMoveLook),
+	"toClient/entity_sound_effect":           genproto.Bind(80, EncodeS2CEntitySoundEffect, DecodeS2CEntitySoundEffect),
+	"toClient/entity_status":                 genproto.Bind(27, EncodeS2CEntityStatus, DecodeS2CEntityStatus),
+	"toClient/entity_teleport":               genproto.Bind(86, EncodeS2CEntityTeleport, DecodeS2CEntityTeleport),
+	"toClient/experience":                    genproto.Bind(72, EncodeS2CExperience, DecodeS2CExperience),
+	"toClient/held_item_slot":                genproto.Bind(63, EncodeS2CHeldItemSlot, DecodeS2CHeldItemSlot),
+	"toClient/keep_alive":                    genproto.Bind(32, EncodeS2CKeepAlive, DecodeS2CKeepAlive),
+	"toClient/kick_disconnect":               genproto.Bind(26, EncodeS2CKickDisconnect, DecodeS2CKickDisconnect),
+	"toClient/named_entity_spawn":            genproto.Bind(4, EncodeS2CNamedEntitySpawn, DecodeS2CNamedEntitySpawn),
+	"toClient/named_sound_effect":            genproto.Bind(25, EncodeS2CNamedSoundEffect, DecodeS2CNamedSoundEffect),
+	"toClient/open_book":                     genproto.Bind(45, EncodeS2COpenBook, DecodeS2COpenBook),
+	"toClient/open_horse_window":             genproto.Bind(31, EncodeS2COpenHorseWindow, DecodeS2COpenHorseWindow),
+	"toClient/open_window":                   genproto.Bind(46, EncodeS2COpenWindow, DecodeS2COpenWindow),
+	"toClient/playerlist_header":             genproto.Bind(83, EncodeS2CPlayerlistHeader, DecodeS2CPlayerlistHeader),
+	"toClient/position":                      genproto.Bind(53, EncodeS2CPosition, DecodeS2CPosition),
+	"toClient/rel_entity_move":               genproto.Bind(40, EncodeS2CRelEntityMove, DecodeS2CRelEntityMove),
+	"toClient/remove_entity_effect":          genproto.Bind(56, EncodeS2CRemoveEntityEffect, DecodeS2CRemoveEntityEffect),
+	"toClient/resource_pack_send":            genproto.Bind(57, EncodeS2CResourcePackSend, DecodeS2CResourcePackSend),
+	"toClient/respawn":                       genproto.Bind(58, EncodeS2CRespawn, DecodeS2CRespawn),
+	"toClient/scoreboard_display_objective":  genproto.Bind(67, EncodeS2CScoreboardDisplayObjective, DecodeS2CScoreboardDisplayObjective),
+	"toClient/select_advancement_tab":        genproto.Bind(60, EncodeS2CSelectAdvancementTab, DecodeS2CSelectAdvancementTab),
+	"toClient/set_cooldown":                  genproto.Bind(23, EncodeS2CSetCooldown, DecodeS2CSetCooldown),
+	"toClient/set_passengers":                genproto.Bind(75, EncodeS2CSetPassengers, DecodeS2CSetPassengers),
+	"toClient/sound_effect":                  genproto.Bind(81, EncodeS2CSoundEffect, DecodeS2CSoundEffect),
+	"toClient/spawn_entity_experience_orb":   genproto.Bind(1, EncodeS2CSpawnEntityExperienceOrb, DecodeS2CSpawnEntityExperienceOrb),
+	"toClient/transaction":                   genproto.Bind(18, EncodeS2CTransaction, DecodeS2CTransaction),
+	"toClient/unload_chunk":                  genproto.Bind(29, EncodeS2CUnloadChunk, DecodeS2CUnloadChunk),
+	"toClient/update_health":                 genproto.Bind(73, EncodeS2CUpdateHealth, DecodeS2CUpdateHealth),
+	"toClient/update_time":                   genproto.Bind(78, EncodeS2CUpdateTime, DecodeS2CUpdateTime),
+	"toClient/update_view_distance":          genproto.Bind(65, EncodeS2CUpdateViewDistance, DecodeS2CUpdateViewDistance),
+	"toClient/update_view_position":          genproto.Bind(64, EncodeS2CUpdateViewPosition, DecodeS2CUpdateViewPosition),
+	"toClient/vehicle_move":                  genproto.Bind(44, EncodeS2CVehicleMove, DecodeS2CVehicleMove),
+	"toServer/abilities":                     genproto.Bind(26, EncodeC2SAbilities, DecodeC2SAbilities),
+	"toServer/arm_animation":                 genproto.Bind(43, EncodeC2SArmAnimation, DecodeC2SArmAnimation),
+	"toServer/chat":                          genproto.Bind(3, EncodeC2SChat, DecodeC2SChat),
+	"toServer/close_window":                  genproto.Bind(10, EncodeC2SCloseWindow, DecodeC2SCloseWindow),
+	"toServer/craft_recipe_request":          genproto.Bind(25, EncodeC2SCraftRecipeRequest, DecodeC2SCraftRecipeRequest),
+	"toServer/enchant_item":                  genproto.Bind(8, EncodeC2SEnchantItem, DecodeC2SEnchantItem),
+	"toServer/flying":                        genproto.Bind(21, EncodeC2SFlying, DecodeC2SFlying),
+	"toServer/held_item_slot":                genproto.Bind(36, EncodeC2SHeldItemSlot, DecodeC2SHeldItemSlot),
+	"toServer/keep_alive":                    genproto.Bind(16, EncodeC2SKeepAlive, DecodeC2SKeepAlive),
+	"toServer/lock_difficulty":               genproto.Bind(17, EncodeC2SLockDifficulty, DecodeC2SLockDifficulty),
+	"toServer/look":                          genproto.Bind(20, EncodeC2SLook, DecodeC2SLook),
+	"toServer/name_item":                     genproto.Bind(31, EncodeC2SNameItem, DecodeC2SNameItem),
+	"toServer/pick_item":                     genproto.Bind(24, EncodeC2SPickItem, DecodeC2SPickItem),
+	"toServer/position":                      genproto.Bind(18, EncodeC2SPosition, DecodeC2SPosition),
+	"toServer/position_look":                 genproto.Bind(19, EncodeC2SPositionLook, DecodeC2SPositionLook),
+	"toServer/query_entity_nbt":              genproto.Bind(13, EncodeC2SQueryEntityNbt, DecodeC2SQueryEntityNbt),
+	"toServer/resource_pack_receive":         genproto.Bind(32, EncodeC2SResourcePackReceive, DecodeC2SResourcePackReceive),
+	"toServer/select_trade":                  genproto.Bind(34, EncodeC2SSelectTrade, DecodeC2SSelectTrade),
+	"toServer/set_beacon_effect":             genproto.Bind(35, EncodeC2SSetBeaconEffect, DecodeC2SSetBeaconEffect),
+	"toServer/settings":                      genproto.Bind(5, EncodeC2SSettings, DecodeC2SSettings),
+	"toServer/spectate":                      genproto.Bind(44, EncodeC2SSpectate, DecodeC2SSpectate),
+	"toServer/steer_boat":                    genproto.Bind(23, EncodeC2SSteerBoat, DecodeC2SSteerBoat),
+	"toServer/steer_vehicle":                 genproto.Bind(29, EncodeC2SSteerVehicle, DecodeC2SSteerVehicle),
+	"toServer/tab_complete":                  genproto.Bind(6, EncodeC2STabComplete, DecodeC2STabComplete),
+	"toServer/teleport_confirm":              genproto.Bind(0, EncodeC2STeleportConfirm, DecodeC2STeleportConfirm),
+	"toServer/transaction":                   genproto.Bind(7, EncodeC2STransaction, DecodeC2STransaction),
+	"toServer/update_command_block_minecart": genproto.Bind(38, EncodeC2SUpdateCommandBlockMinecart, DecodeC2SUpdateCommandBlockMinecart),
+	"toServer/use_item":                      genproto.Bind(46, EncodeC2SUseItem, DecodeC2SUseItem),
+	"toServer/vehicle_move":                  genproto.Bind(22, EncodeC2SVehicleMove, DecodeC2SVehicleMove),
 }
 
 func init() { genproto.Register(735, Codecs) }

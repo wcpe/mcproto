@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/wcpe/mcproto/data"
+	"github.com/wcpe/mcproto/genproto"
 	"github.com/wcpe/mcproto/internal/wire"
 	"github.com/wcpe/mcproto/schema"
 )
@@ -21,6 +22,14 @@ import (
 // 种子按字段序变化，杜绝全零样本掩盖字节序错误。
 func sampleValue(native string, seed int) any {
 	switch native {
+	case "compressedNbt":
+		return map[string]any{"count": int32(42)}
+	case "slot":
+		return map[string]any{"blockId": int16(276), "itemCount": int8(1), "itemDamage": int16(7), "nbtData": map[string]any{"count": int32(42)}}
+	case "position_isi":
+		return map[string]any{"x": int32(-3), "y": int16(64), "z": int32(9)}
+	case "position_ibi":
+		return map[string]any{"x": int32(-3), "y": uint8(64), "z": int32(9)}
 	case "bool":
 		return seed%2 == 0
 	case "i8":
@@ -98,7 +107,7 @@ func TestByteExactGeneratedVsInterp(t *testing.T) {
 				t.Errorf("%d %s 静态包号 %d 与协议表不匹配", proto, key, codec.ID)
 				continue
 			}
-			ty, ok := reg.LookupDir("play", dir, "packet_"+name)
+			ty, ok := reg.PacketType("play", dir, name)
 			if !ok {
 				t.Errorf("%d %s schema 类型缺失", proto, key)
 				continue
@@ -125,6 +134,10 @@ func TestByteExactGeneratedVsInterp(t *testing.T) {
 			fillStruct(genVal, cont, vals, t, proto, key)
 			wg := wire.NewWriterCap(128)
 			codec.Encode(wg, genVal)
+			if wg.Err() != nil {
+				t.Errorf("%d %s 生成码写入失败 %v", proto, key, wg.Err())
+				continue
+			}
 			if !bytes.Equal(wi.Bytes(), wg.Bytes()) {
 				t.Errorf("%d %s 字节不一致:\n  interp %x\n  gen    %x", proto, key, wi.Bytes(), wg.Bytes())
 				continue
@@ -162,7 +175,16 @@ func TestByteExactGeneratedVsInterp(t *testing.T) {
 func fillStruct(structPtr any, cont *schema.Container, vals map[string]any, t *testing.T, proto int32, key string) {
 	rv := reflectValueOf(structPtr)
 	for _, f := range cont.Fields {
-		setField(rv, exportName(f.Name), vals[f.Name])
+		value := vals[f.Name]
+		if row, ok := value.(map[string]any); ok {
+			switch f.Type {
+			case schema.Native("slot"):
+				value = genproto.LegacySlot{BlockID: row["blockId"].(int16), Count: row["itemCount"].(int8), Damage: row["itemDamage"].(int16), NBT: row["nbtData"].(map[string]any)}
+			case schema.Native("position_isi"), schema.Native("position_ibi"):
+				value = genproto.LegacyPosition{X: row["x"].(int32), Y: int16(normalizeValue(row["y"]).(int64)), Z: row["z"].(int32)}
+			}
+		}
+		setField(rv, exportName(f.Name), value)
 	}
 }
 
@@ -174,7 +196,18 @@ func assertFieldsEqual(structPtr any, interpOut any, cont *schema.Container, t *
 	}
 	rv := reflectValueOf(structPtr)
 	for _, f := range cont.Fields {
-		got := normalizeDeep(readField(rv, exportName(f.Name)))
+		value := readField(rv, exportName(f.Name))
+		switch v := value.(type) {
+		case genproto.LegacySlot:
+			value = map[string]any{"blockId": v.BlockID, "itemCount": v.Count, "itemDamage": v.Damage, "nbtData": v.NBT}
+		case genproto.LegacyPosition:
+			var y any = v.Y
+			if f.Type == schema.Native("position_ibi") {
+				y = uint8(v.Y)
+			}
+			value = map[string]any{"x": v.X, "y": y, "z": v.Z}
+		}
+		got := normalizeDeep(value)
 		want := normalizeValue(m[f.Name])
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("%d %s 字段 %s 解码不一致: gen=%v(%T) interp=%v(%T)", proto, key, f.Name, got, got, want, want)

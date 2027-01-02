@@ -3,6 +3,7 @@ package wire
 import (
 	"encoding/binary"
 	"math"
+	"unicode/utf8"
 )
 
 // Reader 是协议字节流的顺序读取器。零拷贝直接建在调用方提供的缓冲区上，
@@ -68,11 +69,16 @@ func (r *Reader) PeekByte() byte {
 func (r *Reader) Bool() bool { return r.Byte() != 0 }
 
 func (r *Reader) Int16() int16 {
-	b := r.take(2)
-	if b == nil {
+	if r.err != nil {
 		return 0
 	}
-	return int16(binary.BigEndian.Uint16(b))
+	if r.Remaining() < 2 {
+		r.err = ErrBufferUnderflow
+		return 0
+	}
+	v := binary.BigEndian.Uint16(r.buf[r.off:])
+	r.off += 2
+	return int16(v)
 }
 
 func (r *Reader) Uint16() uint16 {
@@ -111,7 +117,19 @@ func (r *Reader) VarInt() int32 {
 	if r.err != nil {
 		return 0
 	}
-	v, n, err := ReadVarInt(r.buf[r.off:])
+	// 实体编号大多只占一到两个字节。长编码仍走统一的溢出与截断检查。
+	buf := r.buf[r.off:]
+	if len(buf) > 0 {
+		if buf[0] < 128 {
+			r.off++
+			return int32(buf[0])
+		}
+		if len(buf) > 1 && buf[1] < 128 {
+			r.off += 2
+			return int32(buf[0]&127) | int32(buf[1])<<7
+		}
+	}
+	v, n, err := ReadVarInt(buf)
 	if err != nil {
 		r.err = err
 		return 0
@@ -164,7 +182,7 @@ func (r *Reader) String(maxChars int) string {
 		r.err = ErrNegativeLength
 		return ""
 	}
-	if int(n) > maxChars*4 {
+	if maxChars < 0 || int(n) > 0 && (int(n)-1)/3 >= maxChars {
 		r.err = ErrStringTooLong
 		return ""
 	}
@@ -172,5 +190,34 @@ func (r *Reader) String(maxChars int) string {
 	if b == nil {
 		return ""
 	}
+	// Java String 的长度以 UTF-16 码元计算，补充平面字符要占两个。
+	units := 0
+	for rest := b; len(rest) > 0; {
+		ch, size := utf8.DecodeRune(rest)
+		if ch == utf8.RuneError && size == 1 {
+			r.Fail(ErrInvalidUTF8)
+			return ""
+		}
+		units++
+		if ch > 0xffff {
+			units++
+		}
+		if units > maxChars {
+			r.Fail(ErrStringTooLong)
+			return ""
+		}
+		rest = rest[size:]
+	}
 	return string(b)
+}
+
+// ArrayCount 在生成码分配数组前检查计数和剩余包体的最小长度。
+func (r *Reader) ArrayCount(count int32, minBytes int) bool {
+	if count < 0 {
+		r.Fail(ErrNegativeLength)
+	}
+	if minBytes <= 0 || int(count) > r.Remaining()/minBytes {
+		r.Fail(ErrInvalidCount)
+	}
+	return r.Err() == nil
 }

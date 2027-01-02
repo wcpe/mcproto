@@ -32,6 +32,7 @@ func (c *Conn) PendingWorldChange() WorldChange {
 // 调用方持有阶段锁。切换阶段和关闭连接时一起清除频道及位置上下文。
 func (p *connectionPhase) clearPhaseData() {
 	p.pending.Store(nil)
+	p.joinStatusSent = false
 	p.declared = wire.ChannelSet{}
 	p.peer = wire.ChannelSet{}
 }
@@ -90,6 +91,7 @@ func (v *VersionedConn) observeWorldChange(name string, r *wire.Reader) error {
 	if name == "respawn" {
 		change = WorldChangeRespawn
 	}
+	p.joinStatusSent = false
 	p.pending.Store(&change)
 	return nil
 }

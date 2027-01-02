@@ -393,6 +393,11 @@ func resolveBitflags(reg *Registry, ty Type) *Bitflags {
 		case *Bitflags:
 			return t
 		case Native:
+			// 原生标量由 readNative 和 writeNative 直接处理，不会解析到命名位集。
+			switch t {
+			case "bool", "i8", "u8", "i16", "u16", "i32", "u32", "i64", "u64", "f32", "f64", "varint", "varlong", "varmint", "string", "pstring", "UUID":
+				return nil
+			}
 			next, ok := reg.Lookup(string(t))
 			if !ok {
 				return nil
@@ -892,32 +897,52 @@ func readMetadataLoop(reg *Registry, em *EntityMetadataLoop, r *wire.Reader, sc 
 	}
 }
 
+// 装备槽编号的最高位表示后面还有装备，不是 VarInt 长度前缀。
 func readTopBitArray(reg *Registry, ta *TopBitSetTerminatedArray, r *wire.Reader, sc *scope) (any, error) {
-	out := []any{}
+	c, ok := ta.Buffer.(*Container)
+	if !ok || len(c.Fields) < 2 || c.Fields[0].Type != Native("i8") {
+		return nil, fmt.Errorf("无效的装备项布局")
+	}
+	var items []any
 	for {
-		// 每项 = 续位标志在最高位的 varint 长度 + 数据
-		hdr := r.VarInt()
+		header := r.PeekByte()
 		if r.Err() != nil {
 			return nil, r.Err()
 		}
-		more := hdr < 0 // 续位在最高位：int32 下表现为负数
-		n := hdr & 0x7FFFFFFF
-		if n > 0 {
-			buf := r.Bytes(int(n))
-			if r.Err() != nil {
-				return nil, r.Err()
-			}
-			inner := wire.NewReader(buf)
-			v, err := Read(reg, ta.Buffer, inner, sc)
-			if err != nil {
-				return nil, err
-			}
-			out = append(out, v)
+		item, err := readContainer(reg, c, r, sc)
+		if err != nil {
+			return nil, err
 		}
-		if !more {
-			return out, nil
+		item.(map[string]any)[c.Fields[0].Name] = int8(header & 127)
+		items = append(items, item)
+		if header&128 == 0 {
+			return items, nil
 		}
 	}
+}
+
+func writeTopBitArray(reg *Registry, ta *TopBitSetTerminatedArray, v any, w *wire.Writer, sc *scope) error {
+	c, ok := ta.Buffer.(*Container)
+	items, _ := v.([]any)
+	if !ok || len(c.Fields) < 2 || c.Fields[0].Type != Native("i8") || len(items) == 0 {
+		return fmt.Errorf("无效的装备数组")
+	}
+	for i, raw := range items {
+		item, _ := raw.(map[string]any)
+		slot, ok := mapperInt64(item[c.Fields[0].Name])
+		if !ok || slot < 0 || slot > 127 {
+			return fmt.Errorf("装备项 %d 槽位错误", i)
+		}
+		if i+1 < len(items) {
+			slot |= 128
+		}
+		w.Byte(byte(slot))
+		body := Container{Fields: c.Fields[1:]}
+		if err := writeContainer(reg, &body, item, w, sc); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func readEntryHolder(reg *Registry, rh *RegistryEntryHolder, r *wire.Reader, sc *scope) (any, error) {
@@ -1050,8 +1075,30 @@ func Write(reg *Registry, ty Type, v any, w *wire.Writer, sc *scope) error {
 		return writeContainer(reg, t, v, w, sc)
 	case *Array:
 		return writeArray(reg, t, v, w, sc)
+	case *TopBitSetTerminatedArray:
+		return writeTopBitArray(reg, t, v, w, sc)
 	case *RegistryEntryHolderSet:
 		return writeEntryHolderSet(reg, t, v, w, sc)
+	case *RegistryEntryHolder:
+		fields, _ := v.(map[string]any)
+		id, byID := fields["id"]
+		value, inline := fields["inline"]
+		if byID == inline {
+			return fmt.Errorf("注册表引用必须且只能包含一种表示")
+		}
+		if inline {
+			if t.Coder == nil {
+				return fmt.Errorf("注册表引用缺少内联类型")
+			}
+			w.VarInt(0)
+			return Write(reg, t.Coder, value, w, sc)
+		}
+		n, ok := mapperInt64(id)
+		if !ok || n < 0 || n >= math.MaxInt32 {
+			return fmt.Errorf("注册表引用编号无效")
+		}
+		w.VarInt(int32(n) + 1)
+		return nil
 	case *Switch:
 		return writeSwitch(reg, t, v, w, sc)
 	case *Option:
@@ -1116,8 +1163,8 @@ func Write(reg *Registry, ty Type, v any, w *wire.Writer, sc *scope) error {
 		return nil
 	case *Pstring:
 		str, _ := v.(string)
-		w.String(str)
-		return nil
+		w.StringBounded(str, 32767)
+		return w.Err()
 	case *Void:
 		return nil
 	case *TypeApply:
@@ -1273,7 +1320,8 @@ func writeNative(reg *Registry, name string, v any, w *wire.Writer, sc *scope) e
 		w.VarLong(toInt64(v))
 	case "string", "pstring":
 		s, _ := v.(string)
-		w.String(s)
+		w.StringBounded(s, 32767)
+		return w.Err()
 	case "UUID":
 		if u, ok := v.([16]byte); ok {
 			w.Write(u[:])

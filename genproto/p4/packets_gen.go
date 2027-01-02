@@ -71,15 +71,69 @@ func DecodeS2CAttachEntity(r *wire.Reader, v *S2CAttachEntity) {
 // S2CBed 由 bed 生成
 type S2CBed struct {
 	EntityId int32
-	Location any /* named:position_ibi */
+	Location any
+}
+
+// S2CBedStatic 由 bed 生成
+type S2CBedStatic struct {
+	EntityId int32
+	Location genproto.LegacyPosition
+}
+
+// EncodeS2CBedStatic 静态编码（字节级与解释器对拍锁定）
+func EncodeS2CBedStatic(w *wire.Writer, v *S2CBedStatic) {
+	w.Int32(int32(v.EntityId))
+	w.Int32(v.Location.X)
+	if v.Location.Y < 0 || v.Location.Y > 255 {
+		w.Fail(wire.ErrFieldRange)
+		return
+	}
+	w.Byte(byte(v.Location.Y))
+	w.Int32(v.Location.Z)
+}
+
+// DecodeS2CBedStatic 静态解码（零中间map分配）
+func DecodeS2CBedStatic(r *wire.Reader, v *S2CBedStatic) {
+	v.EntityId = r.Int32()
+	v.Location.X = r.Int32()
+	v.Location.Y = int16(r.Byte())
+	v.Location.Z = r.Int32()
 }
 
 // S2CBlockAction 由 block_action 生成
 type S2CBlockAction struct {
-	Location any /* named:position_isi */
+	Location any
 	Byte1    byte
 	Byte2    byte
 	BlockId  int32
+}
+
+// S2CBlockActionStatic 由 block_action 生成
+type S2CBlockActionStatic struct {
+	Location genproto.LegacyPosition
+	Byte1    byte
+	Byte2    byte
+	BlockId  int32
+}
+
+// EncodeS2CBlockActionStatic 静态编码（字节级与解释器对拍锁定）
+func EncodeS2CBlockActionStatic(w *wire.Writer, v *S2CBlockActionStatic) {
+	w.Int32(v.Location.X)
+	w.Int16(v.Location.Y)
+	w.Int32(v.Location.Z)
+	w.Byte(byte(v.Byte1))
+	w.Byte(byte(v.Byte2))
+	w.VarInt(int32(v.BlockId))
+}
+
+// DecodeS2CBlockActionStatic 静态解码（零中间map分配）
+func DecodeS2CBlockActionStatic(r *wire.Reader, v *S2CBlockActionStatic) {
+	v.Location.X = r.Int32()
+	v.Location.Y = r.Int16()
+	v.Location.Z = r.Int32()
+	v.Byte1 = r.Byte()
+	v.Byte2 = r.Byte()
+	v.BlockId = r.VarInt()
 }
 
 // S2CBlockBreakAnimation 由 block_break_animation 生成
@@ -91,9 +145,38 @@ type S2CBlockBreakAnimation struct {
 
 // S2CBlockChange 由 block_change 生成
 type S2CBlockChange struct {
-	Location any /* named:position_ibi */
+	Location any
 	Type     int32
 	Metadata byte
+}
+
+// S2CBlockChangeStatic 由 block_change 生成
+type S2CBlockChangeStatic struct {
+	Location genproto.LegacyPosition
+	Type     int32
+	Metadata byte
+}
+
+// EncodeS2CBlockChangeStatic 静态编码（字节级与解释器对拍锁定）
+func EncodeS2CBlockChangeStatic(w *wire.Writer, v *S2CBlockChangeStatic) {
+	w.Int32(v.Location.X)
+	if v.Location.Y < 0 || v.Location.Y > 255 {
+		w.Fail(wire.ErrFieldRange)
+		return
+	}
+	w.Byte(byte(v.Location.Y))
+	w.Int32(v.Location.Z)
+	w.VarInt(int32(v.Type))
+	w.Byte(byte(v.Metadata))
+}
+
+// DecodeS2CBlockChangeStatic 静态解码（零中间map分配）
+func DecodeS2CBlockChangeStatic(r *wire.Reader, v *S2CBlockChangeStatic) {
+	v.Location.X = r.Int32()
+	v.Location.Y = int16(r.Byte())
+	v.Location.Z = r.Int32()
+	v.Type = r.VarInt()
+	v.Metadata = r.Byte()
 }
 
 // S2CChat 由 chat 生成
@@ -103,7 +186,7 @@ type S2CChat struct {
 
 // EncodeS2CChat 静态编码（字节级与解释器对拍锁定）
 func EncodeS2CChat(w *wire.Writer, v *S2CChat) {
-	w.String(v.Message)
+	w.StringBounded(v.Message, 32767)
 }
 
 // DecodeS2CChat 静态解码（零中间map分配）
@@ -193,6 +276,10 @@ type S2CEntityDestroy struct {
 
 // EncodeS2CEntityDestroy 静态编码（字节级与解释器对拍锁定）
 func EncodeS2CEntityDestroy(w *wire.Writer, v *S2CEntityDestroy) {
+	if len(v.EntityIds) > 127 {
+		w.Fail(wire.ErrInvalidCount)
+		return
+	}
 	w.Byte(byte(int32(len(v.EntityIds))))
 	for _, i1 := range v.EntityIds {
 		w.Int32(int32(i1))
@@ -202,7 +289,10 @@ func EncodeS2CEntityDestroy(w *wire.Writer, v *S2CEntityDestroy) {
 // DecodeS2CEntityDestroy 静态解码（零中间map分配）
 func DecodeS2CEntityDestroy(r *wire.Reader, v *S2CEntityDestroy) {
 	var cn2 int32
-	cn2 = int32(r.Byte())
+	cn2 = int32(int8(r.Byte()))
+	if !r.ArrayCount(cn2, 4) {
+		return
+	}
 	v.EntityIds = make([]int32, cn2)
 	for i0 := range v.EntityIds {
 		v.EntityIds[i0] = r.Int32()
@@ -237,7 +327,28 @@ func DecodeS2CEntityEffect(r *wire.Reader, v *S2CEntityEffect) {
 type S2CEntityEquipment struct {
 	EntityId int32
 	Slot     int16
-	Item     any /* named:slot */
+	Item     any
+}
+
+// S2CEntityEquipmentStatic 由 entity_equipment 生成
+type S2CEntityEquipmentStatic struct {
+	EntityId int32
+	Slot     int16
+	Item     genproto.LegacySlot
+}
+
+// EncodeS2CEntityEquipmentStatic 静态编码（字节级与解释器对拍锁定）
+func EncodeS2CEntityEquipmentStatic(w *wire.Writer, v *S2CEntityEquipmentStatic) {
+	w.Int32(int32(v.EntityId))
+	w.Int16(int16(v.Slot))
+	genproto.WriteLegacySlot(w, v.Item)
+}
+
+// DecodeS2CEntityEquipmentStatic 静态解码（零中间map分配）
+func DecodeS2CEntityEquipmentStatic(r *wire.Reader, v *S2CEntityEquipmentStatic) {
+	v.EntityId = r.Int32()
+	v.Slot = r.Int16()
+	v.Item = genproto.ReadLegacySlot(r)
 }
 
 // S2CEntityHeadRotation 由 entity_head_rotation 生成
@@ -494,7 +605,7 @@ type S2CKickDisconnect struct {
 
 // EncodeS2CKickDisconnect 静态编码（字节级与解释器对拍锁定）
 func EncodeS2CKickDisconnect(w *wire.Writer, v *S2CKickDisconnect) {
-	w.String(v.Reason)
+	w.StringBounded(v.Reason, 32767)
 }
 
 // DecodeS2CKickDisconnect 静态解码（零中间map分配）
@@ -519,7 +630,7 @@ func EncodeS2CLogin(w *wire.Writer, v *S2CLogin) {
 	w.Byte(byte(v.Dimension))
 	w.Byte(byte(v.Difficulty))
 	w.Byte(byte(v.MaxPlayers))
-	w.String(v.LevelType)
+	w.StringBounded(v.LevelType, 32767)
 }
 
 // DecodeS2CLogin 静态解码（零中间map分配）
@@ -592,7 +703,7 @@ type S2CNamedSoundEffect struct {
 
 // EncodeS2CNamedSoundEffect 静态编码（字节级与解释器对拍锁定）
 func EncodeS2CNamedSoundEffect(w *wire.Writer, v *S2CNamedSoundEffect) {
-	w.String(v.SoundName)
+	w.StringBounded(v.SoundName, 32767)
 	w.Int32(int32(v.X))
 	w.Int32(int32(v.Y))
 	w.Int32(int32(v.Z))
@@ -634,7 +745,7 @@ type S2CPlayerInfo struct {
 
 // EncodeS2CPlayerInfo 静态编码（字节级与解释器对拍锁定）
 func EncodeS2CPlayerInfo(w *wire.Writer, v *S2CPlayerInfo) {
-	w.String(v.PlayerName)
+	w.StringBounded(v.PlayerName, 32767)
 	w.Bool(v.Online)
 	w.Int16(int16(v.Ping))
 }
@@ -731,7 +842,7 @@ func EncodeS2CRespawn(w *wire.Writer, v *S2CRespawn) {
 	w.Int32(int32(v.Dimension))
 	w.Byte(byte(v.Difficulty))
 	w.Byte(byte(v.Gamemode))
-	w.String(v.LevelType)
+	w.StringBounded(v.LevelType, 32767)
 }
 
 // DecodeS2CRespawn 静态解码（零中间map分配）
@@ -751,7 +862,7 @@ type S2CScoreboardDisplayObjective struct {
 // EncodeS2CScoreboardDisplayObjective 静态编码（字节级与解释器对拍锁定）
 func EncodeS2CScoreboardDisplayObjective(w *wire.Writer, v *S2CScoreboardDisplayObjective) {
 	w.Byte(byte(v.Position))
-	w.String(v.Name)
+	w.StringBounded(v.Name, 32767)
 }
 
 // DecodeS2CScoreboardDisplayObjective 静态解码（零中间map分配）
@@ -769,8 +880,8 @@ type S2CScoreboardObjective struct {
 
 // EncodeS2CScoreboardObjective 静态编码（字节级与解释器对拍锁定）
 func EncodeS2CScoreboardObjective(w *wire.Writer, v *S2CScoreboardObjective) {
-	w.String(v.Name)
-	w.String(v.DisplayText)
+	w.StringBounded(v.Name, 32767)
+	w.StringBounded(v.DisplayText, 32767)
 	w.Byte(byte(v.Action))
 }
 
@@ -806,7 +917,28 @@ type S2CScoreboardTeam struct {
 type S2CSetSlot struct {
 	WindowId int8
 	Slot     int16
-	Item     any /* named:slot */
+	Item     any
+}
+
+// S2CSetSlotStatic 由 set_slot 生成
+type S2CSetSlotStatic struct {
+	WindowId int8
+	Slot     int16
+	Item     genproto.LegacySlot
+}
+
+// EncodeS2CSetSlotStatic 静态编码（字节级与解释器对拍锁定）
+func EncodeS2CSetSlotStatic(w *wire.Writer, v *S2CSetSlotStatic) {
+	w.Byte(byte(v.WindowId))
+	w.Int16(int16(v.Slot))
+	genproto.WriteLegacySlot(w, v.Item)
+}
+
+// DecodeS2CSetSlotStatic 静态解码（零中间map分配）
+func DecodeS2CSetSlotStatic(r *wire.Reader, v *S2CSetSlotStatic) {
+	v.WindowId = int8(r.Byte())
+	v.Slot = r.Int16()
+	v.Item = genproto.ReadLegacySlot(r)
 }
 
 // S2CSpawnEntity 由 spawn_entity 生成
@@ -918,7 +1050,7 @@ type S2CTabComplete struct {
 func EncodeS2CTabComplete(w *wire.Writer, v *S2CTabComplete) {
 	w.VarInt(int32(int32(len(v.Matches))))
 	for _, i3 := range v.Matches {
-		w.String(i3)
+		w.StringBounded(i3, 32767)
 	}
 }
 
@@ -926,6 +1058,9 @@ func EncodeS2CTabComplete(w *wire.Writer, v *S2CTabComplete) {
 func DecodeS2CTabComplete(r *wire.Reader, v *S2CTabComplete) {
 	var cn4 int32
 	cn4 = r.VarInt()
+	if !r.ArrayCount(cn4, 1) {
+		return
+	}
 	v.Matches = make([]string, cn4)
 	for i0 := range v.Matches {
 		v.Matches[i0] = r.String(32767)
@@ -934,9 +1069,34 @@ func DecodeS2CTabComplete(r *wire.Reader, v *S2CTabComplete) {
 
 // S2CTileEntityData 由 tile_entity_data 生成
 type S2CTileEntityData struct {
-	Location any /* named:position_isi */
+	Location any
 	Action   byte
-	NbtData  any /* named:compressedNbt */
+	NbtData  any
+}
+
+// S2CTileEntityDataStatic 由 tile_entity_data 生成
+type S2CTileEntityDataStatic struct {
+	Location genproto.LegacyPosition
+	Action   byte
+	NbtData  map[string]any
+}
+
+// EncodeS2CTileEntityDataStatic 静态编码（字节级与解释器对拍锁定）
+func EncodeS2CTileEntityDataStatic(w *wire.Writer, v *S2CTileEntityDataStatic) {
+	w.Int32(v.Location.X)
+	w.Int16(v.Location.Y)
+	w.Int32(v.Location.Z)
+	w.Byte(byte(v.Action))
+	genproto.WriteLegacyNBT(w, v.NbtData)
+}
+
+// DecodeS2CTileEntityDataStatic 静态解码（零中间map分配）
+func DecodeS2CTileEntityDataStatic(r *wire.Reader, v *S2CTileEntityDataStatic) {
+	v.Location.X = r.Int32()
+	v.Location.Y = r.Int16()
+	v.Location.Z = r.Int32()
+	v.Action = r.Byte()
+	v.NbtData = genproto.ReadLegacyNBT(r)
 }
 
 // S2CTransaction 由 transaction 生成
@@ -989,11 +1149,42 @@ func DecodeS2CUpdateHealth(r *wire.Reader, v *S2CUpdateHealth) {
 
 // S2CUpdateSign 由 update_sign 生成
 type S2CUpdateSign struct {
-	Location any /* named:position_isi */
+	Location any
 	Text1    string
 	Text2    string
 	Text3    string
 	Text4    string
+}
+
+// S2CUpdateSignStatic 由 update_sign 生成
+type S2CUpdateSignStatic struct {
+	Location genproto.LegacyPosition
+	Text1    string
+	Text2    string
+	Text3    string
+	Text4    string
+}
+
+// EncodeS2CUpdateSignStatic 静态编码（字节级与解释器对拍锁定）
+func EncodeS2CUpdateSignStatic(w *wire.Writer, v *S2CUpdateSignStatic) {
+	w.Int32(v.Location.X)
+	w.Int16(v.Location.Y)
+	w.Int32(v.Location.Z)
+	w.StringBounded(v.Text1, 32767)
+	w.StringBounded(v.Text2, 32767)
+	w.StringBounded(v.Text3, 32767)
+	w.StringBounded(v.Text4, 32767)
+}
+
+// DecodeS2CUpdateSignStatic 静态解码（零中间map分配）
+func DecodeS2CUpdateSignStatic(r *wire.Reader, v *S2CUpdateSignStatic) {
+	v.Location.X = r.Int32()
+	v.Location.Y = r.Int16()
+	v.Location.Z = r.Int32()
+	v.Text1 = r.String(32767)
+	v.Text2 = r.String(32767)
+	v.Text3 = r.String(32767)
+	v.Text4 = r.String(32767)
 }
 
 // S2CUpdateTime 由 update_time 生成
@@ -1023,9 +1214,41 @@ type S2CWindowItems struct {
 // S2CWorldEvent 由 world_event 生成
 type S2CWorldEvent struct {
 	EffectId int32
-	Location any /* named:position_ibi */
+	Location any
 	Data     int32
 	Global   bool
+}
+
+// S2CWorldEventStatic 由 world_event 生成
+type S2CWorldEventStatic struct {
+	EffectId int32
+	Location genproto.LegacyPosition
+	Data     int32
+	Global   bool
+}
+
+// EncodeS2CWorldEventStatic 静态编码（字节级与解释器对拍锁定）
+func EncodeS2CWorldEventStatic(w *wire.Writer, v *S2CWorldEventStatic) {
+	w.Int32(int32(v.EffectId))
+	w.Int32(v.Location.X)
+	if v.Location.Y < 0 || v.Location.Y > 255 {
+		w.Fail(wire.ErrFieldRange)
+		return
+	}
+	w.Byte(byte(v.Location.Y))
+	w.Int32(v.Location.Z)
+	w.Int32(int32(v.Data))
+	w.Bool(v.Global)
+}
+
+// DecodeS2CWorldEventStatic 静态解码（零中间map分配）
+func DecodeS2CWorldEventStatic(r *wire.Reader, v *S2CWorldEventStatic) {
+	v.EffectId = r.Int32()
+	v.Location.X = r.Int32()
+	v.Location.Y = int16(r.Byte())
+	v.Location.Z = r.Int32()
+	v.Data = r.Int32()
+	v.Global = r.Bool()
 }
 
 // S2CWorldParticles 由 world_particles 生成
@@ -1043,7 +1266,7 @@ type S2CWorldParticles struct {
 
 // EncodeS2CWorldParticles 静态编码（字节级与解释器对拍锁定）
 func EncodeS2CWorldParticles(w *wire.Writer, v *S2CWorldParticles) {
-	w.String(v.ParticleName)
+	w.StringBounded(v.ParticleName, 32767)
 	w.Float32(v.X)
 	w.Float32(v.Y)
 	w.Float32(v.Z)
@@ -1109,18 +1332,85 @@ func DecodeC2SArmAnimation(r *wire.Reader, v *C2SArmAnimation) {
 // C2SBlockDig 由 block_dig 生成
 type C2SBlockDig struct {
 	Status   int8
-	Location any /* named:position_ibi */
+	Location any
 	Face     int8
+}
+
+// C2SBlockDigStatic 由 block_dig 生成
+type C2SBlockDigStatic struct {
+	Status   int8
+	Location genproto.LegacyPosition
+	Face     int8
+}
+
+// EncodeC2SBlockDigStatic 静态编码（字节级与解释器对拍锁定）
+func EncodeC2SBlockDigStatic(w *wire.Writer, v *C2SBlockDigStatic) {
+	w.Byte(byte(v.Status))
+	w.Int32(v.Location.X)
+	if v.Location.Y < 0 || v.Location.Y > 255 {
+		w.Fail(wire.ErrFieldRange)
+		return
+	}
+	w.Byte(byte(v.Location.Y))
+	w.Int32(v.Location.Z)
+	w.Byte(byte(v.Face))
+}
+
+// DecodeC2SBlockDigStatic 静态解码（零中间map分配）
+func DecodeC2SBlockDigStatic(r *wire.Reader, v *C2SBlockDigStatic) {
+	v.Status = int8(r.Byte())
+	v.Location.X = r.Int32()
+	v.Location.Y = int16(r.Byte())
+	v.Location.Z = r.Int32()
+	v.Face = int8(r.Byte())
 }
 
 // C2SBlockPlace 由 block_place 生成
 type C2SBlockPlace struct {
-	Location  any /* named:position_ibi */
+	Location  any
 	Direction int8
-	HeldItem  any /* named:slot */
+	HeldItem  any
 	CursorX   int8
 	CursorY   int8
 	CursorZ   int8
+}
+
+// C2SBlockPlaceStatic 由 block_place 生成
+type C2SBlockPlaceStatic struct {
+	Location  genproto.LegacyPosition
+	Direction int8
+	HeldItem  genproto.LegacySlot
+	CursorX   int8
+	CursorY   int8
+	CursorZ   int8
+}
+
+// EncodeC2SBlockPlaceStatic 静态编码（字节级与解释器对拍锁定）
+func EncodeC2SBlockPlaceStatic(w *wire.Writer, v *C2SBlockPlaceStatic) {
+	w.Int32(v.Location.X)
+	if v.Location.Y < 0 || v.Location.Y > 255 {
+		w.Fail(wire.ErrFieldRange)
+		return
+	}
+	w.Byte(byte(v.Location.Y))
+	w.Int32(v.Location.Z)
+	w.Byte(byte(v.Direction))
+	genproto.WriteLegacySlot(w, v.HeldItem)
+	w.Byte(byte(v.CursorX))
+	w.Byte(byte(v.CursorY))
+	w.Byte(byte(v.CursorZ))
+}
+
+// DecodeC2SBlockPlaceStatic 静态解码（零中间map分配）
+func DecodeC2SBlockPlaceStatic(r *wire.Reader, v *C2SBlockPlaceStatic) {
+	v.Location.X = r.Int32()
+	v.Location.Y = int16(r.Byte())
+	v.Location.Z = r.Int32()
+	v.Direction = int8(r.Byte())
+	v.HeldItem = genproto.ReadLegacySlot(r)
+	v.CursorX = int8(r.Byte())
+	v.CursorY = int8(r.Byte())
+	v.CursorZ = int8(r.Byte())
 }
 
 // C2SChat 由 chat 生成
@@ -1130,7 +1420,7 @@ type C2SChat struct {
 
 // EncodeC2SChat 静态编码（字节级与解释器对拍锁定）
 func EncodeC2SChat(w *wire.Writer, v *C2SChat) {
-	w.String(v.Message)
+	w.StringBounded(v.Message, 32767)
 }
 
 // DecodeC2SChat 静态解码（零中间map分配）
@@ -1342,7 +1632,25 @@ func DecodeC2SPositionLook(r *wire.Reader, v *C2SPositionLook) {
 // C2SSetCreativeSlot 由 set_creative_slot 生成
 type C2SSetCreativeSlot struct {
 	Slot int16
-	Item any /* named:slot */
+	Item any
+}
+
+// C2SSetCreativeSlotStatic 由 set_creative_slot 生成
+type C2SSetCreativeSlotStatic struct {
+	Slot int16
+	Item genproto.LegacySlot
+}
+
+// EncodeC2SSetCreativeSlotStatic 静态编码（字节级与解释器对拍锁定）
+func EncodeC2SSetCreativeSlotStatic(w *wire.Writer, v *C2SSetCreativeSlotStatic) {
+	w.Int16(int16(v.Slot))
+	genproto.WriteLegacySlot(w, v.Item)
+}
+
+// DecodeC2SSetCreativeSlotStatic 静态解码（零中间map分配）
+func DecodeC2SSetCreativeSlotStatic(r *wire.Reader, v *C2SSetCreativeSlotStatic) {
+	v.Slot = r.Int16()
+	v.Item = genproto.ReadLegacySlot(r)
 }
 
 // C2SSettings 由 settings 生成
@@ -1357,7 +1665,7 @@ type C2SSettings struct {
 
 // EncodeC2SSettings 静态编码（字节级与解释器对拍锁定）
 func EncodeC2SSettings(w *wire.Writer, v *C2SSettings) {
-	w.String(v.Locale)
+	w.StringBounded(v.Locale, 32767)
 	w.Byte(byte(v.ViewDistance))
 	w.Byte(byte(v.ChatFlags))
 	w.Bool(v.ChatColors)
@@ -1406,7 +1714,7 @@ type C2STabComplete struct {
 
 // EncodeC2STabComplete 静态编码（字节级与解释器对拍锁定）
 func EncodeC2STabComplete(w *wire.Writer, v *C2STabComplete) {
-	w.String(v.Text)
+	w.StringBounded(v.Text, 32767)
 }
 
 // DecodeC2STabComplete 静态解码（零中间map分配）
@@ -1437,11 +1745,42 @@ func DecodeC2STransaction(r *wire.Reader, v *C2STransaction) {
 
 // C2SUpdateSign 由 update_sign 生成
 type C2SUpdateSign struct {
-	Location any /* named:position_isi */
+	Location any
 	Text1    string
 	Text2    string
 	Text3    string
 	Text4    string
+}
+
+// C2SUpdateSignStatic 由 update_sign 生成
+type C2SUpdateSignStatic struct {
+	Location genproto.LegacyPosition
+	Text1    string
+	Text2    string
+	Text3    string
+	Text4    string
+}
+
+// EncodeC2SUpdateSignStatic 静态编码（字节级与解释器对拍锁定）
+func EncodeC2SUpdateSignStatic(w *wire.Writer, v *C2SUpdateSignStatic) {
+	w.Int32(v.Location.X)
+	w.Int16(v.Location.Y)
+	w.Int32(v.Location.Z)
+	w.StringBounded(v.Text1, 32767)
+	w.StringBounded(v.Text2, 32767)
+	w.StringBounded(v.Text3, 32767)
+	w.StringBounded(v.Text4, 32767)
+}
+
+// DecodeC2SUpdateSignStatic 静态解码（零中间map分配）
+func DecodeC2SUpdateSignStatic(r *wire.Reader, v *C2SUpdateSignStatic) {
+	v.Location.X = r.Int32()
+	v.Location.Y = r.Int16()
+	v.Location.Z = r.Int32()
+	v.Text1 = r.String(32767)
+	v.Text2 = r.String(32767)
+	v.Text3 = r.String(32767)
+	v.Text4 = r.String(32767)
 }
 
 // C2SUseEntity 由 use_entity 生成
@@ -1460,177 +1799,108 @@ type C2SWindowClick struct {
 	MouseButton int8
 	Action      int16
 	Mode        int8
-	Item        any /* named:slot */
+	Item        any
+}
+
+// C2SWindowClickStatic 由 window_click 生成
+type C2SWindowClickStatic struct {
+	WindowId    int8
+	Slot        int16
+	MouseButton int8
+	Action      int16
+	Mode        int8
+	Item        genproto.LegacySlot
+}
+
+// EncodeC2SWindowClickStatic 静态编码（字节级与解释器对拍锁定）
+func EncodeC2SWindowClickStatic(w *wire.Writer, v *C2SWindowClickStatic) {
+	w.Byte(byte(v.WindowId))
+	w.Int16(int16(v.Slot))
+	w.Byte(byte(v.MouseButton))
+	w.Int16(int16(v.Action))
+	w.Byte(byte(v.Mode))
+	genproto.WriteLegacySlot(w, v.Item)
+}
+
+// DecodeC2SWindowClickStatic 静态解码（零中间map分配）
+func DecodeC2SWindowClickStatic(r *wire.Reader, v *C2SWindowClickStatic) {
+	v.WindowId = int8(r.Byte())
+	v.Slot = r.Int16()
+	v.MouseButton = int8(r.Byte())
+	v.Action = r.Int16()
+	v.Mode = int8(r.Byte())
+	v.Item = genproto.ReadLegacySlot(r)
 }
 
 // Codecs 键 "dir/name"（dir 为 toClient/toServer）。
 var Codecs = map[string]genproto.SimpleCodec{
-	"toClient/abilities": {ID: 57, New: func() any { return &S2CAbilities{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CAbilities(w, v.(*S2CAbilities)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CAbilities(r, v.(*S2CAbilities)) }},
-	"toClient/animation": {ID: 11, New: func() any { return &S2CAnimation{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CAnimation(w, v.(*S2CAnimation)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CAnimation(r, v.(*S2CAnimation)) }},
-	"toClient/attach_entity": {ID: 27, New: func() any { return &S2CAttachEntity{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CAttachEntity(w, v.(*S2CAttachEntity)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CAttachEntity(r, v.(*S2CAttachEntity)) }},
-	"toClient/chat": {ID: 2, New: func() any { return &S2CChat{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CChat(w, v.(*S2CChat)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CChat(r, v.(*S2CChat)) }},
-	"toClient/close_window": {ID: 46, New: func() any { return &S2CCloseWindow{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CCloseWindow(w, v.(*S2CCloseWindow)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CCloseWindow(r, v.(*S2CCloseWindow)) }},
-	"toClient/collect": {ID: 13, New: func() any { return &S2CCollect{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CCollect(w, v.(*S2CCollect)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CCollect(r, v.(*S2CCollect)) }},
-	"toClient/craft_progress_bar": {ID: 49, New: func() any { return &S2CCraftProgressBar{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CCraftProgressBar(w, v.(*S2CCraftProgressBar)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CCraftProgressBar(r, v.(*S2CCraftProgressBar)) }},
-	"toClient/entity": {ID: 20, New: func() any { return &S2CEntity{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CEntity(w, v.(*S2CEntity)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CEntity(r, v.(*S2CEntity)) }},
-	"toClient/entity_destroy": {ID: 19, New: func() any { return &S2CEntityDestroy{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CEntityDestroy(w, v.(*S2CEntityDestroy)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CEntityDestroy(r, v.(*S2CEntityDestroy)) }},
-	"toClient/entity_effect": {ID: 29, New: func() any { return &S2CEntityEffect{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CEntityEffect(w, v.(*S2CEntityEffect)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CEntityEffect(r, v.(*S2CEntityEffect)) }},
-	"toClient/entity_head_rotation": {ID: 25, New: func() any { return &S2CEntityHeadRotation{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CEntityHeadRotation(w, v.(*S2CEntityHeadRotation)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CEntityHeadRotation(r, v.(*S2CEntityHeadRotation)) }},
-	"toClient/entity_look": {ID: 22, New: func() any { return &S2CEntityLook{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CEntityLook(w, v.(*S2CEntityLook)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CEntityLook(r, v.(*S2CEntityLook)) }},
-	"toClient/entity_move_look": {ID: 23, New: func() any { return &S2CEntityMoveLook{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CEntityMoveLook(w, v.(*S2CEntityMoveLook)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CEntityMoveLook(r, v.(*S2CEntityMoveLook)) }},
-	"toClient/entity_status": {ID: 26, New: func() any { return &S2CEntityStatus{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CEntityStatus(w, v.(*S2CEntityStatus)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CEntityStatus(r, v.(*S2CEntityStatus)) }},
-	"toClient/entity_teleport": {ID: 24, New: func() any { return &S2CEntityTeleport{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CEntityTeleport(w, v.(*S2CEntityTeleport)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CEntityTeleport(r, v.(*S2CEntityTeleport)) }},
-	"toClient/entity_velocity": {ID: 18, New: func() any { return &S2CEntityVelocity{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CEntityVelocity(w, v.(*S2CEntityVelocity)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CEntityVelocity(r, v.(*S2CEntityVelocity)) }},
-	"toClient/experience": {ID: 31, New: func() any { return &S2CExperience{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CExperience(w, v.(*S2CExperience)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CExperience(r, v.(*S2CExperience)) }},
-	"toClient/game_state_change": {ID: 43, New: func() any { return &S2CGameStateChange{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CGameStateChange(w, v.(*S2CGameStateChange)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CGameStateChange(r, v.(*S2CGameStateChange)) }},
-	"toClient/held_item_slot": {ID: 9, New: func() any { return &S2CHeldItemSlot{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CHeldItemSlot(w, v.(*S2CHeldItemSlot)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CHeldItemSlot(r, v.(*S2CHeldItemSlot)) }},
-	"toClient/keep_alive": {ID: 0, New: func() any { return &S2CKeepAlive{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CKeepAlive(w, v.(*S2CKeepAlive)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CKeepAlive(r, v.(*S2CKeepAlive)) }},
-	"toClient/kick_disconnect": {ID: 64, New: func() any { return &S2CKickDisconnect{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CKickDisconnect(w, v.(*S2CKickDisconnect)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CKickDisconnect(r, v.(*S2CKickDisconnect)) }},
-	"toClient/login": {ID: 1, New: func() any { return &S2CLogin{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CLogin(w, v.(*S2CLogin)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CLogin(r, v.(*S2CLogin)) }},
-	"toClient/named_sound_effect": {ID: 41, New: func() any { return &S2CNamedSoundEffect{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CNamedSoundEffect(w, v.(*S2CNamedSoundEffect)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CNamedSoundEffect(r, v.(*S2CNamedSoundEffect)) }},
-	"toClient/player_info": {ID: 56, New: func() any { return &S2CPlayerInfo{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CPlayerInfo(w, v.(*S2CPlayerInfo)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CPlayerInfo(r, v.(*S2CPlayerInfo)) }},
-	"toClient/position": {ID: 8, New: func() any { return &S2CPosition{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CPosition(w, v.(*S2CPosition)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CPosition(r, v.(*S2CPosition)) }},
-	"toClient/rel_entity_move": {ID: 21, New: func() any { return &S2CRelEntityMove{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CRelEntityMove(w, v.(*S2CRelEntityMove)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CRelEntityMove(r, v.(*S2CRelEntityMove)) }},
-	"toClient/remove_entity_effect": {ID: 30, New: func() any { return &S2CRemoveEntityEffect{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CRemoveEntityEffect(w, v.(*S2CRemoveEntityEffect)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CRemoveEntityEffect(r, v.(*S2CRemoveEntityEffect)) }},
-	"toClient/respawn": {ID: 7, New: func() any { return &S2CRespawn{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CRespawn(w, v.(*S2CRespawn)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CRespawn(r, v.(*S2CRespawn)) }},
-	"toClient/scoreboard_display_objective": {ID: 61, New: func() any { return &S2CScoreboardDisplayObjective{} },
-		Encode: func(w *wire.Writer, v any) {
-			EncodeS2CScoreboardDisplayObjective(w, v.(*S2CScoreboardDisplayObjective))
-		},
-		Decode: func(r *wire.Reader, v any) {
-			DecodeS2CScoreboardDisplayObjective(r, v.(*S2CScoreboardDisplayObjective))
-		}},
-	"toClient/scoreboard_objective": {ID: 59, New: func() any { return &S2CScoreboardObjective{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CScoreboardObjective(w, v.(*S2CScoreboardObjective)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CScoreboardObjective(r, v.(*S2CScoreboardObjective)) }},
-	"toClient/spawn_entity_experience_orb": {ID: 17, New: func() any { return &S2CSpawnEntityExperienceOrb{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CSpawnEntityExperienceOrb(w, v.(*S2CSpawnEntityExperienceOrb)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CSpawnEntityExperienceOrb(r, v.(*S2CSpawnEntityExperienceOrb)) }},
-	"toClient/spawn_entity_weather": {ID: 44, New: func() any { return &S2CSpawnEntityWeather{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CSpawnEntityWeather(w, v.(*S2CSpawnEntityWeather)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CSpawnEntityWeather(r, v.(*S2CSpawnEntityWeather)) }},
-	"toClient/tab_complete": {ID: 58, New: func() any { return &S2CTabComplete{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CTabComplete(w, v.(*S2CTabComplete)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CTabComplete(r, v.(*S2CTabComplete)) }},
-	"toClient/transaction": {ID: 50, New: func() any { return &S2CTransaction{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CTransaction(w, v.(*S2CTransaction)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CTransaction(r, v.(*S2CTransaction)) }},
-	"toClient/update_health": {ID: 6, New: func() any { return &S2CUpdateHealth{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CUpdateHealth(w, v.(*S2CUpdateHealth)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CUpdateHealth(r, v.(*S2CUpdateHealth)) }},
-	"toClient/update_time": {ID: 3, New: func() any { return &S2CUpdateTime{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CUpdateTime(w, v.(*S2CUpdateTime)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CUpdateTime(r, v.(*S2CUpdateTime)) }},
-	"toClient/world_particles": {ID: 42, New: func() any { return &S2CWorldParticles{} },
-		Encode: func(w *wire.Writer, v any) { EncodeS2CWorldParticles(w, v.(*S2CWorldParticles)) },
-		Decode: func(r *wire.Reader, v any) { DecodeS2CWorldParticles(r, v.(*S2CWorldParticles)) }},
-	"toServer/abilities": {ID: 19, New: func() any { return &C2SAbilities{} },
-		Encode: func(w *wire.Writer, v any) { EncodeC2SAbilities(w, v.(*C2SAbilities)) },
-		Decode: func(r *wire.Reader, v any) { DecodeC2SAbilities(r, v.(*C2SAbilities)) }},
-	"toServer/arm_animation": {ID: 10, New: func() any { return &C2SArmAnimation{} },
-		Encode: func(w *wire.Writer, v any) { EncodeC2SArmAnimation(w, v.(*C2SArmAnimation)) },
-		Decode: func(r *wire.Reader, v any) { DecodeC2SArmAnimation(r, v.(*C2SArmAnimation)) }},
-	"toServer/chat": {ID: 1, New: func() any { return &C2SChat{} },
-		Encode: func(w *wire.Writer, v any) { EncodeC2SChat(w, v.(*C2SChat)) },
-		Decode: func(r *wire.Reader, v any) { DecodeC2SChat(r, v.(*C2SChat)) }},
-	"toServer/client_command": {ID: 22, New: func() any { return &C2SClientCommand{} },
-		Encode: func(w *wire.Writer, v any) { EncodeC2SClientCommand(w, v.(*C2SClientCommand)) },
-		Decode: func(r *wire.Reader, v any) { DecodeC2SClientCommand(r, v.(*C2SClientCommand)) }},
-	"toServer/close_window": {ID: 13, New: func() any { return &C2SCloseWindow{} },
-		Encode: func(w *wire.Writer, v any) { EncodeC2SCloseWindow(w, v.(*C2SCloseWindow)) },
-		Decode: func(r *wire.Reader, v any) { DecodeC2SCloseWindow(r, v.(*C2SCloseWindow)) }},
-	"toServer/enchant_item": {ID: 17, New: func() any { return &C2SEnchantItem{} },
-		Encode: func(w *wire.Writer, v any) { EncodeC2SEnchantItem(w, v.(*C2SEnchantItem)) },
-		Decode: func(r *wire.Reader, v any) { DecodeC2SEnchantItem(r, v.(*C2SEnchantItem)) }},
-	"toServer/entity_action": {ID: 11, New: func() any { return &C2SEntityAction{} },
-		Encode: func(w *wire.Writer, v any) { EncodeC2SEntityAction(w, v.(*C2SEntityAction)) },
-		Decode: func(r *wire.Reader, v any) { DecodeC2SEntityAction(r, v.(*C2SEntityAction)) }},
-	"toServer/flying": {ID: 3, New: func() any { return &C2SFlying{} },
-		Encode: func(w *wire.Writer, v any) { EncodeC2SFlying(w, v.(*C2SFlying)) },
-		Decode: func(r *wire.Reader, v any) { DecodeC2SFlying(r, v.(*C2SFlying)) }},
-	"toServer/held_item_slot": {ID: 9, New: func() any { return &C2SHeldItemSlot{} },
-		Encode: func(w *wire.Writer, v any) { EncodeC2SHeldItemSlot(w, v.(*C2SHeldItemSlot)) },
-		Decode: func(r *wire.Reader, v any) { DecodeC2SHeldItemSlot(r, v.(*C2SHeldItemSlot)) }},
-	"toServer/keep_alive": {ID: 0, New: func() any { return &C2SKeepAlive{} },
-		Encode: func(w *wire.Writer, v any) { EncodeC2SKeepAlive(w, v.(*C2SKeepAlive)) },
-		Decode: func(r *wire.Reader, v any) { DecodeC2SKeepAlive(r, v.(*C2SKeepAlive)) }},
-	"toServer/look": {ID: 5, New: func() any { return &C2SLook{} },
-		Encode: func(w *wire.Writer, v any) { EncodeC2SLook(w, v.(*C2SLook)) },
-		Decode: func(r *wire.Reader, v any) { DecodeC2SLook(r, v.(*C2SLook)) }},
-	"toServer/position": {ID: 4, New: func() any { return &C2SPosition{} },
-		Encode: func(w *wire.Writer, v any) { EncodeC2SPosition(w, v.(*C2SPosition)) },
-		Decode: func(r *wire.Reader, v any) { DecodeC2SPosition(r, v.(*C2SPosition)) }},
-	"toServer/position_look": {ID: 6, New: func() any { return &C2SPositionLook{} },
-		Encode: func(w *wire.Writer, v any) { EncodeC2SPositionLook(w, v.(*C2SPositionLook)) },
-		Decode: func(r *wire.Reader, v any) { DecodeC2SPositionLook(r, v.(*C2SPositionLook)) }},
-	"toServer/settings": {ID: 21, New: func() any { return &C2SSettings{} },
-		Encode: func(w *wire.Writer, v any) { EncodeC2SSettings(w, v.(*C2SSettings)) },
-		Decode: func(r *wire.Reader, v any) { DecodeC2SSettings(r, v.(*C2SSettings)) }},
-	"toServer/steer_vehicle": {ID: 12, New: func() any { return &C2SSteerVehicle{} },
-		Encode: func(w *wire.Writer, v any) { EncodeC2SSteerVehicle(w, v.(*C2SSteerVehicle)) },
-		Decode: func(r *wire.Reader, v any) { DecodeC2SSteerVehicle(r, v.(*C2SSteerVehicle)) }},
-	"toServer/tab_complete": {ID: 20, New: func() any { return &C2STabComplete{} },
-		Encode: func(w *wire.Writer, v any) { EncodeC2STabComplete(w, v.(*C2STabComplete)) },
-		Decode: func(r *wire.Reader, v any) { DecodeC2STabComplete(r, v.(*C2STabComplete)) }},
-	"toServer/transaction": {ID: 15, New: func() any { return &C2STransaction{} },
-		Encode: func(w *wire.Writer, v any) { EncodeC2STransaction(w, v.(*C2STransaction)) },
-		Decode: func(r *wire.Reader, v any) { DecodeC2STransaction(r, v.(*C2STransaction)) }},
+	"toClient/abilities":                    genproto.Bind(57, EncodeS2CAbilities, DecodeS2CAbilities),
+	"toClient/animation":                    genproto.Bind(11, EncodeS2CAnimation, DecodeS2CAnimation),
+	"toClient/attach_entity":                genproto.Bind(27, EncodeS2CAttachEntity, DecodeS2CAttachEntity),
+	"toClient/bed":                          genproto.Bind(10, EncodeS2CBedStatic, DecodeS2CBedStatic),
+	"toClient/block_action":                 genproto.Bind(36, EncodeS2CBlockActionStatic, DecodeS2CBlockActionStatic),
+	"toClient/block_change":                 genproto.Bind(35, EncodeS2CBlockChangeStatic, DecodeS2CBlockChangeStatic),
+	"toClient/chat":                         genproto.Bind(2, EncodeS2CChat, DecodeS2CChat),
+	"toClient/close_window":                 genproto.Bind(46, EncodeS2CCloseWindow, DecodeS2CCloseWindow),
+	"toClient/collect":                      genproto.Bind(13, EncodeS2CCollect, DecodeS2CCollect),
+	"toClient/craft_progress_bar":           genproto.Bind(49, EncodeS2CCraftProgressBar, DecodeS2CCraftProgressBar),
+	"toClient/entity":                       genproto.Bind(20, EncodeS2CEntity, DecodeS2CEntity),
+	"toClient/entity_destroy":               genproto.Bind(19, EncodeS2CEntityDestroy, DecodeS2CEntityDestroy),
+	"toClient/entity_effect":                genproto.Bind(29, EncodeS2CEntityEffect, DecodeS2CEntityEffect),
+	"toClient/entity_equipment":             genproto.Bind(4, EncodeS2CEntityEquipmentStatic, DecodeS2CEntityEquipmentStatic),
+	"toClient/entity_head_rotation":         genproto.Bind(25, EncodeS2CEntityHeadRotation, DecodeS2CEntityHeadRotation),
+	"toClient/entity_look":                  genproto.Bind(22, EncodeS2CEntityLook, DecodeS2CEntityLook),
+	"toClient/entity_move_look":             genproto.Bind(23, EncodeS2CEntityMoveLook, DecodeS2CEntityMoveLook),
+	"toClient/entity_status":                genproto.Bind(26, EncodeS2CEntityStatus, DecodeS2CEntityStatus),
+	"toClient/entity_teleport":              genproto.Bind(24, EncodeS2CEntityTeleport, DecodeS2CEntityTeleport),
+	"toClient/entity_velocity":              genproto.Bind(18, EncodeS2CEntityVelocity, DecodeS2CEntityVelocity),
+	"toClient/experience":                   genproto.Bind(31, EncodeS2CExperience, DecodeS2CExperience),
+	"toClient/game_state_change":            genproto.Bind(43, EncodeS2CGameStateChange, DecodeS2CGameStateChange),
+	"toClient/held_item_slot":               genproto.Bind(9, EncodeS2CHeldItemSlot, DecodeS2CHeldItemSlot),
+	"toClient/keep_alive":                   genproto.Bind(0, EncodeS2CKeepAlive, DecodeS2CKeepAlive),
+	"toClient/kick_disconnect":              genproto.Bind(64, EncodeS2CKickDisconnect, DecodeS2CKickDisconnect),
+	"toClient/login":                        genproto.Bind(1, EncodeS2CLogin, DecodeS2CLogin),
+	"toClient/named_sound_effect":           genproto.Bind(41, EncodeS2CNamedSoundEffect, DecodeS2CNamedSoundEffect),
+	"toClient/player_info":                  genproto.Bind(56, EncodeS2CPlayerInfo, DecodeS2CPlayerInfo),
+	"toClient/position":                     genproto.Bind(8, EncodeS2CPosition, DecodeS2CPosition),
+	"toClient/rel_entity_move":              genproto.Bind(21, EncodeS2CRelEntityMove, DecodeS2CRelEntityMove),
+	"toClient/remove_entity_effect":         genproto.Bind(30, EncodeS2CRemoveEntityEffect, DecodeS2CRemoveEntityEffect),
+	"toClient/respawn":                      genproto.Bind(7, EncodeS2CRespawn, DecodeS2CRespawn),
+	"toClient/scoreboard_display_objective": genproto.Bind(61, EncodeS2CScoreboardDisplayObjective, DecodeS2CScoreboardDisplayObjective),
+	"toClient/scoreboard_objective":         genproto.Bind(59, EncodeS2CScoreboardObjective, DecodeS2CScoreboardObjective),
+	"toClient/set_slot":                     genproto.Bind(47, EncodeS2CSetSlotStatic, DecodeS2CSetSlotStatic),
+	"toClient/spawn_entity_experience_orb":  genproto.Bind(17, EncodeS2CSpawnEntityExperienceOrb, DecodeS2CSpawnEntityExperienceOrb),
+	"toClient/spawn_entity_weather":         genproto.Bind(44, EncodeS2CSpawnEntityWeather, DecodeS2CSpawnEntityWeather),
+	"toClient/tab_complete":                 genproto.Bind(58, EncodeS2CTabComplete, DecodeS2CTabComplete),
+	"toClient/tile_entity_data":             genproto.Bind(53, EncodeS2CTileEntityDataStatic, DecodeS2CTileEntityDataStatic),
+	"toClient/transaction":                  genproto.Bind(50, EncodeS2CTransaction, DecodeS2CTransaction),
+	"toClient/update_health":                genproto.Bind(6, EncodeS2CUpdateHealth, DecodeS2CUpdateHealth),
+	"toClient/update_sign":                  genproto.Bind(51, EncodeS2CUpdateSignStatic, DecodeS2CUpdateSignStatic),
+	"toClient/update_time":                  genproto.Bind(3, EncodeS2CUpdateTime, DecodeS2CUpdateTime),
+	"toClient/world_event":                  genproto.Bind(40, EncodeS2CWorldEventStatic, DecodeS2CWorldEventStatic),
+	"toClient/world_particles":              genproto.Bind(42, EncodeS2CWorldParticles, DecodeS2CWorldParticles),
+	"toServer/abilities":                    genproto.Bind(19, EncodeC2SAbilities, DecodeC2SAbilities),
+	"toServer/arm_animation":                genproto.Bind(10, EncodeC2SArmAnimation, DecodeC2SArmAnimation),
+	"toServer/block_dig":                    genproto.Bind(7, EncodeC2SBlockDigStatic, DecodeC2SBlockDigStatic),
+	"toServer/block_place":                  genproto.Bind(8, EncodeC2SBlockPlaceStatic, DecodeC2SBlockPlaceStatic),
+	"toServer/chat":                         genproto.Bind(1, EncodeC2SChat, DecodeC2SChat),
+	"toServer/client_command":               genproto.Bind(22, EncodeC2SClientCommand, DecodeC2SClientCommand),
+	"toServer/close_window":                 genproto.Bind(13, EncodeC2SCloseWindow, DecodeC2SCloseWindow),
+	"toServer/enchant_item":                 genproto.Bind(17, EncodeC2SEnchantItem, DecodeC2SEnchantItem),
+	"toServer/entity_action":                genproto.Bind(11, EncodeC2SEntityAction, DecodeC2SEntityAction),
+	"toServer/flying":                       genproto.Bind(3, EncodeC2SFlying, DecodeC2SFlying),
+	"toServer/held_item_slot":               genproto.Bind(9, EncodeC2SHeldItemSlot, DecodeC2SHeldItemSlot),
+	"toServer/keep_alive":                   genproto.Bind(0, EncodeC2SKeepAlive, DecodeC2SKeepAlive),
+	"toServer/look":                         genproto.Bind(5, EncodeC2SLook, DecodeC2SLook),
+	"toServer/position":                     genproto.Bind(4, EncodeC2SPosition, DecodeC2SPosition),
+	"toServer/position_look":                genproto.Bind(6, EncodeC2SPositionLook, DecodeC2SPositionLook),
+	"toServer/set_creative_slot":            genproto.Bind(16, EncodeC2SSetCreativeSlotStatic, DecodeC2SSetCreativeSlotStatic),
+	"toServer/settings":                     genproto.Bind(21, EncodeC2SSettings, DecodeC2SSettings),
+	"toServer/steer_vehicle":                genproto.Bind(12, EncodeC2SSteerVehicle, DecodeC2SSteerVehicle),
+	"toServer/tab_complete":                 genproto.Bind(20, EncodeC2STabComplete, DecodeC2STabComplete),
+	"toServer/transaction":                  genproto.Bind(15, EncodeC2STransaction, DecodeC2STransaction),
+	"toServer/update_sign":                  genproto.Bind(18, EncodeC2SUpdateSignStatic, DecodeC2SUpdateSignStatic),
+	"toServer/window_click":                 genproto.Bind(14, EncodeC2SWindowClickStatic, DecodeC2SWindowClickStatic),
 }
 
 func init() { genproto.Register(4, Codecs) }

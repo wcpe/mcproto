@@ -38,3 +38,16 @@ func BenchmarkEntityInteraction(b *testing.B) {
 		<-v.queue
 	}
 }
+
+func BenchmarkEntityStepDecode(b *testing.B) {
+	v := NewVersionedConn(nil, loadBenchReg(b, 779), 779)
+	body := []byte{42, 5, 1, 1, 16, 0, 0, 0, 0, 0, 2, 0, 0, 240, 0, 8, 0}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		event, known, err := v.DecodeEntityEvent("rel_entity_move", body)
+		if err != nil || !known || len(event.RelativeSteps) != 2 || event.EntityID != 42 {
+			b.Fatal("插值样本解析失败", err)
+		}
+	}
+}
