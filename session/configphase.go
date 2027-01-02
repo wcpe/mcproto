@@ -35,7 +35,7 @@ type ConfigHooks struct {
 // 直到服务器发 finish_configuration、客户端应答确认、状态切入 play 后返回。
 // protocol<764 的直连登录无此阶段（1.20.1 及以前登录后直进 play）。
 func TraverseConfiguration(c *Conn, reg *schema.Registry, protocol int32, hooks *ConfigHooks) error {
-	if protocol < 764 {
+	if !profile.For(protocol).Configuration {
 		// 旧版无需读写配置包，但不能让绑定新版本的连接误报配置已结束。
 		if c != nil && c.phase.snapshot().protocol != 0 {
 			return c.checkPlay(protocol)
@@ -151,7 +151,7 @@ func TraverseConfiguration(c *Conn, reg *schema.Registry, protocol int32, hooks 
 				// 764 的 resource_pack_send 无 UUID；765+ 的 add_resource_pack
 				// 首字段固定为 16 字节 UUID，应答必须原样带回。
 				var uuid [16]byte
-				if protocol >= 765 {
+				if profile.ResourcePackUUID(protocol) {
 					rawUUID := r.Bytes(16)
 					if r.Err() != nil {
 						return fmt.Errorf("资源包 UUID 缺失: %w", r.Err())
@@ -231,7 +231,7 @@ func answerResourcePack(c *Conn, reg *schema.Registry, protocol int32, uuid [16]
 	for _, status := range []int32{3, 0} {
 		w := wire.NewWriterCap(24)
 		w.VarInt(id)
-		if protocol >= 765 {
+		if profile.ResourcePackUUID(protocol) {
 			w.Write(uuid[:])
 		}
 		w.VarInt(status)

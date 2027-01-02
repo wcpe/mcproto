@@ -7,6 +7,8 @@ import (
 	"net"
 	"sync/atomic"
 	"time"
+
+	"github.com/wcpe/mcproto/profile"
 )
 
 // MockServer 可编程假服务器：离线登录全放行 + keepalive + 可选噪声流量
@@ -123,7 +125,8 @@ func (s *MockServer) handle(c net.Conn) {
 	}
 	// login success 前缀从字符串 UUID 切换到原始 16 字节，后缀按版本逐项出现。
 	body := []byte{2}
-	if protocol < 735 {
+	layout := profile.For(protocol)
+	if layout.StringUUID {
 		uuid := "00000000-0000-0000-0000-000000000000"
 		if protocol == 4 {
 			uuid = "00000000000000000000000000000000"
@@ -134,21 +137,21 @@ func (s *MockServer) handle(c net.Conn) {
 	}
 	name := "mockbot"
 	body = append(appendVarint(body, len(name)), name...)
-	if protocol >= 759 {
+	if layout.ProfileProperties {
 		body = append(body, 0)
 	}
-	if protocol == 766 || protocol == 767 {
+	if layout.StrictErrors {
 		body = append(body, 0)
 	}
-	if protocol >= 776 {
+	if layout.SessionID {
 		body = append(body, make([]byte, 16)...)
 	}
-	if protocol >= 778 {
+	if layout.LoginOptions {
 		body = append(body, 0)
 	}
 	writeFrame(c, body)
 
-	if s.Configuration && protocol >= 764 && !s.traverseConfiguration(c, protocol) {
+	if s.Configuration && layout.Configuration && !s.traverseConfiguration(c, protocol) {
 		return
 	}
 	s.loop(c, protocol)
@@ -175,13 +178,13 @@ func (s *MockServer) traverseConfiguration(c net.Conn, protocol int32) bool {
 		return false
 	}
 	finishID := byte(0x02)
-	if protocol >= 766 {
+	if profile.For(protocol).KnownPacks {
 		finishID = 0x03
 	}
-	awaitPacks := s.KnownPacks && protocol >= 766
+	awaitPacks := s.KnownPacks && profile.For(protocol).KnownPacks
 	if awaitPacks {
 		packs := byte(14)
-		if protocol >= 777 {
+		if profile.KnownPacksV2(protocol) {
 			packs = 15
 		}
 		writeFrame(c, []byte{packs, 0})
@@ -238,7 +241,7 @@ func keepAliveFrame(protocol int32, now int64) []byte {
 	switch {
 	case protocol <= 5:
 		return binary.BigEndian.AppendUint32(body, uint32(now))
-	case protocol < 340:
+	case profile.VarIntKeepAlive(protocol):
 		return appendVarint(body, int(now&0x7fffffff))
 	default:
 		return binary.BigEndian.AppendUint64(body, uint64(now))

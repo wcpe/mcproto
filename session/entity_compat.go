@@ -4,6 +4,7 @@ import (
 	"strconv"
 
 	"github.com/wcpe/mcproto/internal/wire"
+	"github.com/wcpe/mcproto/profile"
 	"github.com/wcpe/mcproto/schema"
 )
 
@@ -31,7 +32,7 @@ func (e *EntityEvent) readRelativeSteps(v *VersionedConn, r *wire.Reader) error 
 		e.DX, e.DY, e.DZ = r.Int16(), r.Int16(), r.Int16()
 		return r.Err()
 	}
-	if v.Protocol >= 778 {
+	if profile.StepTiming(v.Protocol) {
 		e.StartImmediately = entityBool(r)
 	}
 	// 每步至少一个 VarInt 和三个 short。截断输入不能触发按声明数量分配。
@@ -66,14 +67,14 @@ func (e *EntityEvent) readPositionSteps(v *VersionedConn, r *wire.Reader) error 
 				return errInvalidEntity
 			}
 		}
-		if v.Protocol >= 778 {
+		if profile.StepTiming(v.Protocol) {
 			e.StartImmediately = entityBool(r)
 		}
 	default:
 		return errInvalidEntity
 	}
 	e.Yaw, e.Pitch = entityFloat32(r), entityFloat32(r)
-	if v.Protocol >= 778 {
+	if profile.StepTiming(v.Protocol) {
 		e.HeadYaw = entityFloat32(r)
 	}
 	e.OnGround = entityBool(r)

@@ -1,6 +1,9 @@
 package session
 
-import "github.com/wcpe/mcproto/internal/wire"
+import (
+	"github.com/wcpe/mcproto/internal/wire"
+	"github.com/wcpe/mcproto/profile"
+)
 
 // ErrChannelLimit 表示当前阶段的频道快照已达容量，本批变更未生效。
 var ErrChannelLimit = wire.ErrChannelLimit
@@ -23,21 +26,21 @@ func (c *Conn) PluginChannels() PluginChannels {
 
 // 旧版频道名和公告均使用同一套非命名空间格式。
 func validPayloadChannel(protocol int32, channel string) bool {
-	if protocol < 393 {
+	if !profile.NamespacedChannels(protocol) {
 		return wire.ValidLegacyChannel(channel)
 	}
 	return wire.ValidChannel(channel)
 }
 
 func registration(protocol int32, channel string) (register, announcement bool) {
-	if protocol < 393 {
+	if !profile.NamespacedChannels(protocol) {
 		return channel == "REGISTER", channel == "REGISTER" || channel == "UNREGISTER"
 	}
 	return channel == wire.RegisterChannel, channel == wire.RegisterChannel || channel == wire.UnregisterChannel
 }
 
 func channelDelta(set *wire.ChannelSet, protocol int32, data []byte, register bool) ([]string, bool, error) {
-	if protocol < 393 {
+	if !profile.NamespacedChannels(protocol) {
 		return set.LegacyChanges(data, register)
 	}
 	return set.Changes(data, register)
@@ -65,7 +68,7 @@ func (c *Conn) incomingPayload(protocol int32, stage State, r *wire.Reader) (str
 		return "", nil, nil
 	}
 	p.peer.Apply(delta, register)
-	if protocol < 393 {
+	if !profile.NamespacedChannels(protocol) {
 		return ch, wire.EncodeLegacyChannels(delta), nil
 	}
 	return ch, wire.EncodeChannels(delta), nil

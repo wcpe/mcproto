@@ -128,7 +128,7 @@ func (c *Conn) changePhase(protocol int32, from, to State, ack []byte) error {
 }
 
 func (v *VersionedConn) acknowledgeConfiguration(encoded []byte) error {
-	if v.Protocol < 764 || !payloadRegistry(v.Reg, v.Protocol) {
+	if !profile.For(v.Protocol).Configuration || !payloadRegistry(v.Reg, v.Protocol) {
 		return &PayloadError{v.Protocol, StatePlay, ErrPayloadProtocol}
 	}
 	id, ok := v.Reg.PacketID("play", "toServer", "configuration_acknowledged")

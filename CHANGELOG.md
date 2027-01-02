@@ -3,6 +3,7 @@
 按 [GitHub Releases](https://github.com/wcpe/mcproto/releases) 的 UTC 发布日期记录主要变化。开发中的公开行为改动先记入 Unreleased，正式标签确定后再归档。
 
 ## Unreleased
+- 默认登录按协议清单加载包号并保留自定义编号入口，修复未传入编号表时无法确认 26.4 登录选项的问题。集中配置、窗口、移动、玩家列表和物品的布局判断。
 
 ## [v0.17.1](https://github.com/wcpe/mcproto/releases/tag/v0.17.1)（2027-01-02）
 

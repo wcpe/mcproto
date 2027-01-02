@@ -186,7 +186,7 @@ func (e *EntityEvent) read(v *VersionedConn, r *wire.Reader) error {
 	}
 
 	f := profile.For(v.Protocol)
-	if e.Kind == EntityEventSpawn && v.Protocol < 759 {
+	if e.Kind == EntityEventSpawn && f.LivingSpawn {
 		return e.readLegacySpawn(v, r)
 	}
 	if v.Protocol <= 5 {
@@ -232,7 +232,7 @@ func (e *EntityEvent) read(v *VersionedConn, r *wire.Reader) error {
 			return e.readPositionSteps(v, r)
 		}
 		e.readPosition(r)
-		if v.Protocol >= 768 {
+		if f.FloatTeleportAngles {
 			e.Velocity = entityVector(r)
 			e.Yaw, e.Pitch = entityFloat32(r), entityFloat32(r)
 			if e.Kind == EntityEventTeleport {
@@ -280,7 +280,8 @@ func (e *EntityEvent) readSpawn(v *VersionedConn, r *wire.Reader) error {
 	e.EntityType = r.VarInt()
 	e.readPosition(r)
 	// 773 起速度前移并改为量化向量，继续复用 schema 的原生编解码。
-	if v.Protocol >= 773 {
+	features := profile.For(v.Protocol)
+	if features.PackedVelocity {
 		value, err := schema.Read(v.Reg, schema.Native("lpVec3"), r, nil)
 		vec, ok := value.(map[string]any)
 		if err != nil || !ok {
@@ -297,7 +298,7 @@ func (e *EntityEvent) readSpawn(v *VersionedConn, r *wire.Reader) error {
 	// 通用生成包先写俯仰再写偏航，和旧版玩家生成包相反。
 	e.Pitch, e.Yaw, e.HeadYaw = entityAngle(r), entityAngle(r), entityAngle(r)
 	e.ObjectData = r.VarInt()
-	if v.Protocol < 773 {
+	if !features.PackedVelocity {
 		for i := range e.Velocity {
 			e.Velocity[i] = float64(r.Int16()) / 8000
 		}
@@ -311,7 +312,7 @@ func validEntityJSONComponent(raw string) bool {
 }
 
 func (e *EntityEvent) readDeathMessage(v *VersionedConn, r *wire.Reader) error {
-	if v.Protocol < 765 {
+	if !profile.For(v.Protocol).NBTChat {
 		raw := r.String(32767)
 		if !validEntityJSONComponent(raw) {
 			return errInvalidEntity

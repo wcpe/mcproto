@@ -43,17 +43,17 @@ func (v *VersionedConn) DecodeContainerClick(body []byte) (ContainerClick, error
 	}
 	r := wire.NewReader(body)
 	var click ContainerClick
-	if v.Protocol >= 768 {
+	f := profile.For(v.Protocol)
+	if f.WideContainerID {
 		click.WindowID = r.VarInt()
 	} else {
 		click.WindowID = int32(r.Byte())
 	}
-	if profile.For(v.Protocol).StateID {
+	if f.StateID {
 		click.StateID = r.VarInt()
 	}
 	click.Slot = r.Int16()
 	click.MouseButton = int8(r.Byte())
-	f := profile.For(v.Protocol)
 	if f.Transaction {
 		click.TransactionID = r.Int16()
 	}
@@ -168,7 +168,8 @@ func (v *VersionedConn) containerHeader(name string, id int32) (*wire.Writer, er
 	if !payloadRegistry(v.Reg, v.Protocol) {
 		return nil, ErrPayloadProtocol
 	}
-	if id < 0 || v.Protocol < 768 && id > 255 {
+	features := profile.For(v.Protocol)
+	if id < 0 || !features.WideContainerID && id > 255 {
 		return nil, ErrContainerField
 	}
 	packet, ok := v.Reg.PacketID("play", "toServer", name)
@@ -177,7 +178,7 @@ func (v *VersionedConn) containerHeader(name string, id int32) (*wire.Writer, er
 	}
 	w := wire.NewWriterCap(32)
 	w.VarInt(packet)
-	if v.Protocol >= 768 {
+	if features.WideContainerID {
 		w.VarInt(id)
 	} else {
 		w.Byte(byte(id))
@@ -192,7 +193,8 @@ func (v *VersionedConn) legacyClickItem(m map[string]any) (ContainerItem, error)
 	if m == nil || m["present"] == false {
 		return item, nil
 	}
-	if v.Protocol < 404 {
+	features := profile.For(v.Protocol)
+	if features.Slots < profile.Present {
 		if id, ok := slotNumber(m["blockId"]); ok && id == -1 {
 			return item, nil
 		}
@@ -204,12 +206,12 @@ func (v *VersionedConn) legacyClickItem(m map[string]any) (ContainerItem, error)
 	if !ok {
 		return item, ErrContainerItem
 	}
-	if count == 0 || count < 0 && v.Protocol >= 770 {
+	if count == 0 || count < 0 && features.HashedClick {
 		return item, nil
 	}
 	item.Count = count
 	item.ItemID, ok = slotNumber(m["itemId"])
-	if !ok && v.Protocol < 393 {
+	if !ok && features.Slots < profile.FlatID {
 		item.ItemID, ok = slotNumber(m["blockId"])
 	}
 	if raw := m["itemDamage"]; raw != nil {
@@ -269,7 +271,7 @@ func (v *VersionedConn) legacyClickItem(m map[string]any) (ContainerItem, error)
 				continue
 			}
 			component := ContainerComponent{Type: name}
-			if v.Protocol >= 770 {
+			if features.HashedClick {
 				hash, ok := slotNumber(entry["hash"])
 				if !ok {
 					return item, ErrContainerHashRequired

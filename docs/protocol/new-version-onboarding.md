@@ -8,7 +8,7 @@ sidebar_position: 1
 
 ## 版本对照
 
-下表列出当前源码选择的 54 个稀疏协议号和 86 个 Java 正式版。已发布的 v0.16.0 仅包含 763–774。使用其他标签时，以所选模块的 [版本清单](../../data/manifest.go) 和 `version.Releases()` 为准。一个协议可能有多个正式版，验收时每个完整版本名都需单独运行。表中的 Java 版本用于本地原版服务器。
+下表列出当前源码选择的 54 个稀疏协议号和 86 个 Java 正式版。[mcproto v0.17.1](https://github.com/wcpe/mcproto/releases/tag/v0.17.1) 与 [mcbot v0.38.0](https://github.com/wcpe/mcbot/releases/tag/v0.38.0) 使用此表。使用其他标签时，以所选模块的 [版本清单](../../data/manifest.go) 和 `version.Releases()` 为准。一个协议可能有多个正式版，验收时每个完整版本名都需单独运行。表中的 Java 版本用于本地原版服务器。
 
 | 协议号 | 代表版本 | 同协议别名 | 验收 Java |
 | --- | --- | --- | --- |
@@ -69,6 +69,18 @@ sidebar_position: 1
 
 清单不含 Bedrock、快照、Beta 或协议转换插件。版本字符串和十进制协议号由 `version.Resolve` 做精确匹配。`version.Nearest` 只提供诊断提示。`data.ImportedVersionManifest()` 和 `Registry.LoadImported` 可供受控测试访问待验收协议，常规入口只加载稳定记录。
 
+### 26.x 包表变化
+
+以下按相邻正式协议的包表差分列出新增和替换。名称属于 schema，不能据此推断机器人已经具备相应业务操作。
+
+| 协议 | 阶段与方向 | 变化 |
+|---|---|---|
+| 775 | 游戏下行与上行 | 下行新增 `game_rule_values`、`low_disk_space_warning`。上行新增 `attack`、`set_game_rule`、`spectate_entity` |
+| 776 | 登录下行、游戏上行 | 登录成功新增会话编号，`spectator_action` 替换 `spectate_entity` |
+| 777 | 配置下行、游戏双向 | 两阶段下行新增 `post_effects`，游戏下行新增 `add_transient_block` 和 `swing_animation`。上行 `punch` 替换 `arm_animation`。传送确认携带姿态 |
+| 778 | 登录双向、配置与游戏下行 | 登录下行 `apply_options`、上行 `options_applied`。配置下行新增 `declare_commands`，游戏下行新增 `add_entity_motion` |
+| 779 | 游戏上行 | 没有新增包。`set_game_rule.entries` 改用编号与字符串值 |
+
 ### 分层验收
 
 | 层次 | 需要检查的证据 |
@@ -78,6 +90,8 @@ sidebar_position: 1
 | 真实服务器 | [mcbot 原版验收](https://mcbot.wcpe.top/development/vanilla-compatibility)逐个启动官方原版服，核对服务端状态、实际受击、方块移除、位置与选槽存档、心跳和离场 |
 | 独立消费与性能 | 关闭工作区，核对依赖修订、校验和与二进制。对照生成和解释路径的耗时与分配，记录连接、动作、心跳、进程资源和收尾 |
 | 额外组合 | Paper、Folia、代理、加载器、在线认证和强制签名按目标环境另行验证。Worker 连接检查仅覆盖消费入口，JianManager 编排和 mc-testkit 场景需要各自的服务端证据 |
+
+正式版逐版本验证原版离线登录、基础动作和消费端。传统加密仅用本地对端，778 起的新版在线认证不适用该测试。聊天功能受签名策略约束。插件频道可传输不代表已完成加载器认证。JianManager 验证到独立 Worker 的指令与游戏状态回执，外部部署、完整模组服和强制签名服仍需单独验证。发布检查使用 `cmd/checkmatrix` 核对每个别名的 mcbot 回执、能力表和模块摘要，不接受缺失版本。
 
 ### 从旧版范围迁移
 

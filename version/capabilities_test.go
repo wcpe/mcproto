@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/wcpe/mcproto/data"
+	"github.com/wcpe/mcproto/profile"
 )
 
 func TestCapabilitiesMatchWire(t *testing.T) {
@@ -25,6 +26,9 @@ func TestCapabilitiesMatchWire(t *testing.T) {
 			{"configuration", "toClient", "finish_configuration", f.Configuration},
 			{"configuration", "toClient", "select_known_packs", f.KnownPacks},
 			{"login", "toClient", "compress", f.Compression},
+			{"login", "toClient", "cookie_request", profile.LoginCookie(p)},
+			{"login", "toServer", "cookie_response", profile.LoginCookie(p)},
+			{"play", "toServer", "craft_recipe_request", profile.CraftRequest(p)},
 			{"login", "toClient", "apply_options", f.LoginOptions},
 			{"play", "toClient", "named_entity_spawn", f.NamedPlayer},
 			{"play", "toClient", "spawn_entity_living", f.LivingSpawn},

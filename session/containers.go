@@ -148,10 +148,10 @@ func (v *VersionedConn) CraftRecipe(windowID uint8, recipe any, makeAll bool) er
 		"windowId": int64(windowID),
 		"makeAll":  makeAll,
 	}
-	if v.Protocol < 338 {
+	if !profile.CraftRequest(v.Protocol) {
 		return fmt.Errorf("%w: 协议 %d 无配方请求", profile.ErrUnsupported, v.Protocol)
 	}
-	if v.Protocol < 393 || v.Protocol >= 768 {
+	if profile.NumericRecipe(v.Protocol) {
 		id, ok := int64Of(recipe)
 		if !ok || id < 0 || id > 1<<31-1 {
 			return fmt.Errorf("协议 %d 需要有效的配方索引", v.Protocol)

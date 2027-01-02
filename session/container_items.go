@@ -38,8 +38,9 @@ func (item ContainerItem) zero() bool {
 
 func (v *VersionedConn) readContainerItem(r *wire.Reader, body []byte) (ContainerItem, error) {
 	var item ContainerItem
-	if v.Protocol < 766 {
-		layout := profile.For(v.Protocol).Slots
+	features := profile.For(v.Protocol)
+	if features.Slots != profile.Components {
+		layout := features.Slots
 		if layout < profile.Present {
 			item.ItemID = int32(r.Int16())
 			if item.ItemID == -1 {
@@ -67,7 +68,7 @@ func (v *VersionedConn) readContainerItem(r *wire.Reader, body []byte) (Containe
 		if layout == profile.CompressedNBT {
 			tag = nbt.ReadCompressed(r)
 		} else {
-			tag = nbt.ReadTagged(r, v.Protocol < 764)
+			tag = nbt.ReadTagged(r, !features.AnonymousNBT)
 		}
 		if tag != nil {
 			var ok bool
@@ -81,7 +82,7 @@ func (v *VersionedConn) readContainerItem(r *wire.Reader, body []byte) (Containe
 		}
 		return item, nil
 	}
-	if v.Protocol == 766 {
+	if profile.ByteComponentCount(v.Protocol) {
 		item.Count = int32(int8(r.Byte()))
 	} else {
 		item.Count = r.VarInt()
@@ -97,7 +98,7 @@ func (v *VersionedConn) readContainerItem(r *wire.Reader, body []byte) (Containe
 }
 
 func (v *VersionedConn) readClickItem(r *wire.Reader, body []byte) (ContainerItem, error) {
-	if v.Protocol < 770 {
+	if !profile.For(v.Protocol).HashedClick {
 		return v.readContainerItem(r, body)
 	}
 	switch r.Byte() {
@@ -214,18 +215,19 @@ func consumeComponent(reg *schema.Registry, ty schema.Type, r *wire.Reader) erro
 }
 
 func (v *VersionedConn) writeClickItem(w *wire.Writer, item ContainerItem) error {
-	if item.Count < 0 || item.ItemID < 0 || item.Damage != 0 && (v.Protocol >= 393 || item.Empty()) {
+	features := profile.For(v.Protocol)
+	if item.Count < 0 || item.ItemID < 0 || item.Damage != 0 && (features.Slots >= profile.FlatID || item.Empty()) {
 		return ErrContainerItem
 	}
 	if item.Empty() && !item.zero() {
 		return ErrContainerItem
 	}
 	switch {
-	case v.Protocol < 766:
+	case features.Slots != profile.Components:
 		if len(item.Components)+len(item.RemovedComponents) != 0 || item.Count > 127 {
 			return ErrContainerItem
 		}
-		layout := profile.For(v.Protocol).Slots
+		layout := features.Slots
 		if layout < profile.Present {
 			if item.Empty() {
 				w.Int16(-1)
@@ -258,13 +260,13 @@ func (v *VersionedConn) writeClickItem(w *wire.Writer, item ContainerItem) error
 		}
 		if item.NBT == nil {
 			w.Byte(0)
-		} else if err := nbt.WriteTagged(w, item.NBT, v.Protocol < 764); err != nil {
+		} else if err := nbt.WriteTagged(w, item.NBT, !features.AnonymousNBT); err != nil {
 			return ErrContainerItem
 		}
 		return nil
 	case item.NBT != nil:
 		return ErrContainerItem
-	case v.Protocol >= 770:
+	case features.HashedClick:
 		// 只有点击变更与光标使用 Option<HashedSlot>。下行仍为完整 Slot。
 		w.Bool(!item.Empty())
 		if item.Empty() {
@@ -273,7 +275,7 @@ func (v *VersionedConn) writeClickItem(w *wire.Writer, item ContainerItem) error
 		w.VarInt(item.ItemID)
 		w.VarInt(item.Count)
 	default:
-		if v.Protocol == 766 {
+		if profile.ByteComponentCount(v.Protocol) {
 			if item.Count > 127 {
 				return ErrContainerItem
 			}
@@ -290,7 +292,7 @@ func (v *VersionedConn) writeClickItem(w *wire.Writer, item ContainerItem) error
 }
 
 func (v *VersionedConn) writeContainerComponents(w *wire.Writer, item ContainerItem) error {
-	hashed := v.Protocol >= 770
+	hashed := profile.For(v.Protocol).HashedClick
 	added, removed := len(item.Components), len(item.RemovedComponents)
 	w.VarInt(int32(added))
 	if !hashed {

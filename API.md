@@ -2,6 +2,14 @@
 
 模块路径为 `github.com/wcpe/mcproto`。本页按用途选择入口。完整导出符号、函数签名和版本历史见 [Go Reference](https://pkg.go.dev/github.com/wcpe/mcproto)。使用固定标签时，可在应用模块中运行 `go doc github.com/wcpe/mcproto/session.LoginRequest` 查看实际依赖对应的声明。
 
+## 版本选择与服务端能力
+
+正式组合 [mcproto v0.17.1](https://github.com/wcpe/mcproto/releases/tag/v0.17.1) 和 [mcbot v0.38.0](https://github.com/wcpe/mcbot/releases/tag/v0.38.0) 支持 Java 1.7.2 至 26.4.1 的基础离线会话。请按[协议与别名表](docs/protocol/new-version-onboarding.md#版本对照)调用 `version.Resolve`、`version.Describe`。用 `Capabilities.WithServer` 合并已知的服务端条件。未知权限不能当作已获授权。
+
+在上述正式版本上，调用 `PerformHandshakeAndLogin` 前用 `LoginIDsFromRegistry` 填充 `LoginRequest.PacketIDs`。开发分支在该字段为空时也会按稳定协议查询，显式设置仍然优先。未登记的私有布局请自行传入编号和登录画像。旧入口 `LoginIDs763` 只对应 1.20.1。
+
+开发分支的 [profile 字段规则](profile/fields.go) 补充 `profile.For` 的常用布局，区分资源包 UUID、配方索引、组件数量、玩家列表位序和分步移动。字段规则不决定版本准入。
+
 ## 常用包
 
 | 包 | 职责 | 入口 |

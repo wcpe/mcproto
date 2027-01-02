@@ -83,16 +83,21 @@ func TestConfigurationKnownPacksAndPose26(t *testing.T) {
 
 // 只有确认帧沿用原格式。阈值 1 还能区分真实协商与误用默认阈值 256。
 func TestLoginOptionsCompressionBoundary(t *testing.T) {
-	for _, separate := range []bool{false, true} {
-		t.Run(fmt.Sprint(separate), func(t *testing.T) {
+	for _, tc := range []struct{ separate, explicit bool }{{false, true}, {true, true}, {true, false}, {false, false}} {
+		t.Run(fmt.Sprintf("separate=%t/explicit=%t", tc.separate, tc.explicit), func(t *testing.T) {
+			// 独立选项包必须由默认协议注册表找到，不能沿用 763 的编号表。
 			v, peer := compatibilityPair(t, 779)
-			ids, err := LoginIDsFromRegistry(v.Reg, 779)
-			if err != nil {
-				t.Fatal(err)
+			var ids *LoginPacketIDs
+			if tc.explicit {
+				explicit, err := LoginIDsFromRegistry(v.Reg, 779)
+				if err != nil {
+					t.Fatal(err)
+				}
+				ids = &explicit
 			}
 			result := make(chan error, 1)
 			go func() {
-				_, err := PerformHandshakeAndLogin(v.Conn, LoginRequest{ProtocolVersion: 779, Address: "localhost", Username: "Probe", PacketIDs: &ids})
+				_, err := PerformHandshakeAndLogin(v.Conn, LoginRequest{ProtocolVersion: 779, Address: "localhost", Username: "Probe", PacketIDs: ids})
 				if err == nil {
 					err = v.SendClientInformation(4)
 				}
@@ -105,7 +110,7 @@ func TestLoginOptionsCompressionBoundary(t *testing.T) {
 				t.Fatal(err)
 			}
 			options := byte(2)
-			if separate {
+			if tc.separate {
 				if err := peer.Send([]byte{6, 2}); err != nil {
 					t.Fatal(err)
 				}

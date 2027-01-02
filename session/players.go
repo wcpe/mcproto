@@ -5,6 +5,7 @@ import (
 
 	"github.com/wcpe/mcproto/internal/nbt"
 	"github.com/wcpe/mcproto/internal/wire"
+	"github.com/wcpe/mcproto/profile"
 )
 
 // PlayerEntry 是玩家列表中用于实体关联和旁观者过滤的字段。
@@ -92,7 +93,7 @@ func (v *VersionedConn) ReadPlayers(body []byte) ([]PlayerEntry, error) {
 			_ = r.VarInt()
 		}
 		if flags&32 != 0 && r.Bool() {
-			if v.Protocol < 765 {
+			if !profile.For(v.Protocol).NBTChat {
 				_ = r.String(262144)
 			} else {
 				if err := skipDisplayName(r); err != nil {
@@ -106,13 +107,13 @@ func (v *VersionedConn) ReadPlayers(body []byte) ([]PlayerEntry, error) {
 			_ = r.VarBytes()
 		}
 		order, hat := byte(64), byte(128)
-		if v.Protocol >= 769 && v.Protocol < 778 {
+		if profile.PlayerListHat(v.Protocol) && !profile.HatAfterOrder(v.Protocol) {
 			order, hat = hat, order
 		}
-		if v.Protocol >= 768 && flags&order != 0 {
+		if profile.PlayerListOrder(v.Protocol) && flags&order != 0 {
 			_ = r.VarInt()
 		}
-		if v.Protocol >= 769 && flags&hat != 0 {
+		if profile.PlayerListHat(v.Protocol) && flags&hat != 0 {
 			_ = r.Bool()
 		}
 		if r.Err() != nil {
